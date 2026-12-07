@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Aria小猫咪 · 设置</title>
+<style>
+  :root {
+    --bg: #151922;
+    --card: #1d2330;
+    --line: #2b3342;
+    --text: #e9eef7;
+    --dim: #93a0b5;
+    --accent: #ff9a5c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    overflow: hidden;
+    padding: 22px 22px 18px;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.6 "Microsoft YaHei", "Segoe UI", sans-serif;
+    user-select: none;
+  }
+  header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 18px; }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .3px; }
+  header .ver { color: var(--dim); font-size: 12px; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 4px 14px;
+    margin-bottom: 12px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .row:last-child { border-bottom: 0; }
+  .row .label { font-size: 14px; }
+  .row .hint { color: var(--dim); font-size: 12px; margin-top: 2px; }
+  .right { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
+
+  /* 开关 */
+  .switch { position: relative; width: 46px; height: 26px; flex: 0 0 auto; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span {
+    position: absolute; inset: 0; cursor: pointer;
+    background: #39445a; border-radius: 13px; transition: background .18s;
+  }
+  .switch span::after {
+    content: ""; position: absolute; left: 3px; top: 3px;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: #dfe7f4; transition: transform .18s;
+  }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::after { transform: translateX(20px); background: #fff; }
+
+  /* 分段按钮 */
+  .seg { display: flex; background: #2a3243; border-radius: 9px; padding: 3px; }
+  .seg button {
+    border: 0; background: transparent; color: var(--dim);
+    font: inherit; font-size: 13px; padding: 5px 13px;
+    border-radius: 7px; cursor: pointer;
+  }
+  .seg button.on { background: var(--accent); color: #23160c; font-weight: 600; }
+
+  /* 普通按钮 */
+  .btn {
+    border: 1px solid var(--line); background: #242c3b; color: var(--text);
+    font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 9px; cursor: pointer;
+  }
+  .btn:hover { background: #2c3546; }
+  .btn.accent { background: var(--accent); color: #23160c; border-color: transparent; font-weight: 600; }
+  .btn.accent:hover { filter: brightness(1.06); }
+
+  footer { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
+  footer .tip { color: var(--dim); font-size: 12px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Aria小猫咪</h1>
+    <span class="ver" id="ver">v-</span>
+  </header>
+
+  <section class="card">
+    <div class="row">
+      <div>
+        <div class="label">开机自动启动</div>
+        <div class="hint" id="loginHint">登录 Windows 时自动出现</div>
+      </div>
+      <div class="right">
+        <label class="switch"><input type="checkbox" id="openAtLogin" /><span></span></label>
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">桌面猫</div>
+        <div class="hint">隐藏后可在托盘图标上点一下唤回</div>
+      </div>
+      <div class="right">
+        <button class="btn" id="show">显示</button>
+        <button class="btn" id="hide">隐藏</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <div>
+        <div class="label">显示大小</div>
+        <div class="hint">相对倍数，自动适配屏幕缩放</div>
+      </div>
+      <div class="right">
+        <div class="seg">
+          <button data-scale="0.8">小</button>
+          <button data-scale="1">中</button>
+          <button data-scale="1.25">大</button>
+        </div>
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">静音</div>
+        <div class="hint">关闭全部音效（扑蝶、呼噜、吃饭）</div>
+      </div>
+      <div class="right">
+        <label class="switch"><input type="checkbox" id="mute" /><span></span></label>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <div>
+        <div class="label">今晚熬夜一次</div>
+        <div class="hint">23:00 不进入静默，次日恢复；仅当次有效</div>
+      </div>
+      <div class="right">
+        <label class="switch"><input type="checkbox" id="tonight" /><span></span></label>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <div>
+        <div class="label">自动更新</div>
+        <div class="hint">启动后自动检查，下载完成后提示重启</div>
+      </div>
+      <div class="right">
+        <label class="switch"><input type="checkbox" id="autoUpdate" /><span></span></label>
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">版本 <span id="updVersion">-</span></div>
+        <div class="hint" id="updStatus">-</div>
+      </div>
+      <div class="right">
+        <button class="btn" id="checkUpdate">检查更新</button>
+        <button class="btn accent" id="installUpdate" style="display: none">重启安装</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span class="tip">作息：06:30 起床 · 23:00 打烊</span>
+    <button class="btn accent" id="quit">退出</button>
+  </footer>
+
+<script>
+  const $ = (s) => document.querySelector(s);
+  let state = {};
+
+  function render() {
+    document.querySelectorAll('[data-scale]').forEach((b) => {
+      b.classList.toggle('on', Number(b.dataset.scale) === Number(state.scale));
+    });
+    $('#openAtLogin').checked = !!state.openAtLogin;
+    $('#mute').checked = !!state.mute;
+    $('#tonight').checked = !!state.tonightAwake;
+    $('#ver').textContent = 'v' + state.version + (state.packaged ? '' : ' · 开发模式');
+    $('#loginHint').textContent = state.packaged
+      ? '登录 Windows 时自动出现'
+      : '开发模式下只保存设置，安装版才会写入开机启动';
+
+    $('#autoUpdate').checked = state.autoUpdate !== false;
+    $('#updVersion').textContent = 'v' + state.version;
+    const u = state.update || { status: state.packaged ? 'idle' : 'dev' };
+    const map = {
+      dev: '开发模式下不检查更新',
+      idle: '启动后会自动检查',
+      checking: '正在检查更新…',
+      latest: '已是最新版本',
+      available: `发现 v${u.version}，开始下载…`,
+      downloading: `正在下载 ${u.percent || 0}%`,
+      ready: `v${u.version} 已就绪，重启安装`,
+      error: '检查失败：' + (u.error || '未知错误'),
+    };
+    $('#updStatus').textContent = map[u.status] || u.status;
+    $('#installUpdate').style.display = u.status === 'ready' ? '' : 'none';
+    $('#checkUpdate').disabled = u.status === 'checking' || u.status === 'downloading';
+  }
+
+  async function set(key, value) {
+    state = await window.pet.setSetting(key, value);
+    render();
+  }
+
+  async function load() {
+    state = await window.pet.getSettings();
+    render();
+  }
+
+  $('#openAtLogin').addEventListener('change', (e) => set('openAtLogin', e.target.checked));
+  $('#mute').addEventListener('change', (e) => set('mute', e.target.checked));
+  $('#tonight').addEventListener('change', (e) => set('tonightAwake', e.target.checked));
+  $('#autoUpdate').addEventListener('change', (e) => set('autoUpdate', e.target.checked));
+  $('#checkUpdate').addEventListener('click', () => set('checkUpdate', true));
+  $('#installUpdate').addEventListener('click', () => set('installUpdate', true));
+  document.querySelectorAll('[data-scale]').forEach((b) => {
+    b.addEventListener('click', () => set('scale', Number(b.dataset.scale)));
+  });
+  $('#show').addEventListener('click', () => set('visible', true));
+  $('#hide').addEventListener('click', () => set('visible', false));
+  $('#quit').addEventListener('click', () => window.pet.quit());
+
+  // 托盘里的改动同步过来
+  window.pet.onCommand((payload) => {
+    if (!payload) return;
+    if (payload.cmd === 'settings') {
+      state = { ...state, ...payload.value };
+      render();
+    }
+    if (payload.cmd === 'update-state') {
+      state = { ...state, update: payload.value };
+      render();
+    }
+  });
+
+  load();
+</script>
+</body>
+</html>

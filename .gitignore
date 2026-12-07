@@ -1,0 +1,32 @@
+# 依赖与构建产物
+node_modules/
+
+# 运行日志（调试时重定向产生）
+*.log
+
+# 我本地的验证截图与抽帧，不属于源码
+shots/
+promo/check/
+promo/check2/
+promo/check3/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 打包产物
+dist/
+out/
+*.7z
+*.zip
+
+# 临时文件
+*.tmp
+*.bak
+
+# 宣传物料产物（可用 promo/make.py 重新生成）
+promo/*.png
+promo/*.mp4

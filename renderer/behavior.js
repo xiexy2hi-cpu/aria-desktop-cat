@@ -1,0 +1,655 @@
+import * as THREE from 'three';
+import { DEFAULT_POSE } from './pose.js';
+import { heartTexture } from './textures.js';
+
+// ---------------------------------------------------------------- 作息表
+// 参考真实猫的晨昏性节律：清晨/黄昏两次活跃高峰，白天长睡，少食多餐
+export const SCHEDULE = [
+  { id: 'dawn', from: 5 * 60, to: 7 * 60, label: '晨间跑酷', weights: { run: 3, walk: 3, pounce: 2, sit: 1, groom: 1, eat: 1 } },
+  { id: 'breakfast', from: 7 * 60, to: 9 * 60, label: '早餐 · 理毛', weights: { eat: 4, groom: 3, sit: 2, walk: 2 } },
+  { id: 'forenoon', from: 9 * 60, to: 11 * 60, label: '巡视 · 扑蝶', weights: { walk: 4, sit: 3, pounce: 2, groom: 1, eat: 1 } },
+  { id: 'nap', from: 11 * 60, to: 14 * 60, label: '午睡', weights: { sleep: 8, sit: 2 } },
+  { id: 'afternoon', from: 14 * 60, to: 17 * 60, label: '半醒 · 扑蝶', weights: { sit: 3, walk: 3, groom: 2, pounce: 2, stretch: 1, eat: 1 } },
+  { id: 'dinner', from: 17 * 60, to: 19 * 60, label: '晚餐', weights: { eat: 4, sit: 2, walk: 2, groom: 2 } },
+  { id: 'dusk', from: 19 * 60, to: 21 * 60, label: '黄昏跑酷', weights: { run: 4, walk: 2, pounce: 2, sit: 1, groom: 1 } },
+  { id: 'evening', from: 21 * 60, to: 23 * 60, label: '舔毛 · 陪坐', weights: { groom: 3, sit: 4, walk: 2 } },
+];
+
+const SILENT_START = 23 * 60;
+const SILENT_END = 6 * 60 + 30;
+
+export function currentProfile(mins, tonightAwake = false) {
+  if (!tonightAwake && (mins >= SILENT_START || mins < SILENT_END)) {
+    return { id: 'silent', label: '打烊静默', silent: true, weights: { sleep: 1 } };
+  }
+  if (tonightAwake && mins >= SILENT_START) {
+    return SCHEDULE[SCHEDULE.length - 1];
+  }
+  for (const p of SCHEDULE) if (mins >= p.from && mins < p.to) return p;
+  return SCHEDULE[SCHEDULE.length - 1];
+}
+
+const DURATION = {
+  sit: [4, 9],
+  walk: [3, 6.5],
+  run: [2.5, 5],
+  sleep: [30, 80],
+  nap: [30, 80],
+  eat: [5, 8],
+  groom: [4, 7],
+  stretch: [1.8, 2.4],
+  pounce: [4.2, 4.6],
+};
+
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ---------------------------------------------------------------- 蝴蝶
+class Butterfly {
+  constructor() {
+    this.group = new THREE.Group();
+    this.group.visible = false;
+    const wingMat = new THREE.MeshBasicMaterial({ color: '#f7e3b6', side: THREE.DoubleSide });
+    const edgeMat = new THREE.MeshBasicMaterial({ color: '#c9903f', side: THREE.DoubleSide });
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.bezierCurveTo(0.16, 0.22, 0.2, -0.08, 0.02, -0.14);
+    shape.bezierCurveTo(0.0, -0.16, 0.0, -0.02, 0, 0);
+    const wingGeo = new THREE.ShapeGeometry(shape, 12);
+    this.wings = [];
+    for (const s of [-1, 1]) {
+      const pivot = new THREE.Group();
+      pivot.scale.x = s;
+      const w = new THREE.Mesh(wingGeo, wingMat);
+      const e = new THREE.Mesh(wingGeo, edgeMat);
+      e.scale.setScalar(1.16);
+      e.position.z = -0.001;
+      pivot.add(e);
+      pivot.add(w);
+      this.group.add(pivot);
+      this.wings.push(pivot);
+    }
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.12, 4, 8), new THREE.MeshBasicMaterial({ color: '#4a3b33' }));
+    body.rotation.x = Math.PI / 2;
+    this.group.add(body);
+    this.group.position.set(0, 1.2, 0.2);
+    this.baseX = 0;
+    this.phase = Math.random() * 6;
+    this.flee = 0;
+  }
+
+  fly(t, dt, targetX) {
+    this.baseX += (targetX - this.baseX) * Math.min(1, dt * 1.4);
+    this.phase += dt;
+    const x = this.baseX + Math.sin(this.phase * 1.7) * 0.55;
+    const y = 1.15 + Math.sin(this.phase * 2.3) * 0.22 + this.flee * 0.6;
+    this.group.position.set(x, y + Math.sin(this.phase * 9) * 0.012, 0.15 + Math.sin(this.phase * 1.1) * 0.15);
+    const flap = Math.sin(this.phase * 26) * 0.9;
+    this.wings[0].rotation.y = 0.45 + flap;
+    this.wings[1].rotation.y = -0.45 - flap;
+    this.flee = Math.max(0, this.flee - dt * 1.5);
+    return { x, y };
+  }
+}
+
+// ---------------------------------------------------------------- 大脑
+export class PetBrain {
+  constructor(cat) {
+    this.cat = cat;
+    this.pose = cat.pose;
+    this.state = 'sit';
+    this.stateT = 0;
+    this.duration = 5;
+    this.x = 0;
+    this.dir = 1;
+    this.vy = 0;
+    this.y = 0;
+    this.bounds = 8;
+    this.tonightAwake = false;
+    this.silent = false;
+    this.profile = SCHEDULE[2];
+    this.pointerX = null;
+    this.dragging = false;
+    this.fx = new THREE.Group();
+    this.butterfly = new Butterfly();
+    this.fx.add(this.butterfly.group);
+    this.hearts = [];
+    this.food = [];
+    this.onSound = null;
+    this.onButterfly = null;
+    this.pouncePlan = null;
+    this._makeFood();
+  }
+
+  _makeFood() {
+    const geo = new THREE.SphereGeometry(0.035, 10, 8);
+    const mat = new THREE.MeshToonMaterial({ color: '#b07a4a' });
+    for (let i = 0; i < 7; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      m.visible = false;
+      this.fx.add(m);
+      this.food.push(m);
+    }
+  }
+
+  setBounds(halfWidth) {
+    this.bounds = Math.max(1.5, halfWidth - 1.1);
+    this.x = Math.min(this.bounds, Math.max(-this.bounds, this.x));
+  }
+
+  pick(now, force) {
+    this.profile = currentProfile(now.getHours() * 60 + now.getMinutes(), this.tonightAwake);
+    if (this.profile.silent) {
+      this.setState('sleep', 1e6);
+      return;
+    }
+    const weights = { ...this.profile.weights };
+    if (force) return this.setState(force);
+    // 避免连续两次同样的小动作
+    if (weights[this.state] && Object.keys(weights).length > 1) weights[this.state] *= 0.25;
+    let total = 0;
+    for (const k in weights) total += weights[k];
+    let r = Math.random() * total;
+    let pick = Object.keys(weights)[0];
+    for (const k in weights) {
+      r -= weights[k];
+      if (r <= 0) {
+        pick = k;
+        break;
+      }
+    }
+    this.setState(pick);
+  }
+
+  setState(s, dur) {
+    if (this.state === s && s !== 'pounce') {
+      // 允许续期
+    }
+    this.state = s;
+    this.stateT = 0;
+    const d = DURATION[s] || [4, 6];
+    this.duration = dur ?? rand(d[0], d[1]);
+    if (s === 'pounce') this.startPounce();
+    if (s !== 'pounce') this.endPounce();
+    if (s === 'eat') this.spawnFood();
+    if (s !== 'eat') this.hideFood();
+  }
+
+  // ---------------- 扑蝶
+  startPounce() {
+    const targetX = Math.max(-this.bounds, Math.min(this.bounds, this.x + rand(-1.2, 1.2)));
+    this.butterfly.group.visible = true;
+    this.butterfly.baseX = targetX;
+    this.butterfly.flee = 0;
+    const success = Math.random() < 0.3;
+    this.pouncePlan = { phase: 'lock', t: 0, targetX, success, jumped: false, landed: false };
+    this.onSound?.('chirp');
+  }
+
+  endPounce() {
+    this.butterfly.group.visible = false;
+    this.pouncePlan = null;
+  }
+
+  // ---------------- 食物
+  spawnFood() {
+    const dirX = Math.cos(this.cat.pose.yaw) >= 0 ? 1 : -1;
+    for (let i = 0; i < this.food.length; i++) {
+      const m = this.food[i];
+      m.visible = true;
+      m.position.set(this.x + dirX * (0.55 + (i % 3) * 0.09), 0.03, 0.55 + Math.floor(i / 3) * 0.1);
+    }
+    this.foodEaten = 0;
+    this.foodTimer = 0;
+  }
+
+  hideFood() {
+    for (const m of this.food) m.visible = false;
+  }
+
+  // ---------------- 心情
+  pet() {
+    this.setState('pet', 3.2);
+    this.spawnHearts(5);
+    this.onSound?.('purr');
+  }
+
+  meow() {
+    this.spawnHearts(2);
+    this.onSound?.('meow');
+  }
+
+  spawnHearts(n) {
+    const tex = this._heartTex || (this._heartTex = heartTexture());
+    for (let i = 0; i < n; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+      s.scale.setScalar(rand(0.16, 0.26));
+      s.position.set(this.x + rand(-0.3, 0.3), this.cat.pose.y + rand(1.1, 1.5), 0.4);
+      s.userData = { life: rand(0.9, 1.4), vx: rand(-0.25, 0.25), vy: rand(0.5, 0.9) };
+      this.fx.add(s);
+      this.hearts.push(s);
+    }
+  }
+
+  // ---------------- 每帧
+  update(dt, now, time) {
+    const mins = now.getHours() * 60 + now.getMinutes();
+    const prof = currentProfile(mins, this.tonightAwake);
+    if (prof.id !== this.profile.id) {
+      this.profile = prof;
+      if (prof.silent) this.setState('sleep', 1e6);
+    }
+    this.silent = !!prof.silent;
+    // 打烊结束后要自己醒过来（sleep 的 1e6 时长不会自然到点）
+    if (!this.silent && this.state === 'sleep' && this.duration > 1000) this.pick(now);
+
+    if (this.dragging) {
+      this.stepDrag(dt, time);
+    } else {
+      this.stateT += dt;
+      if (this.stateT >= this.duration && this.state !== 'sleep') {
+        this.pick(now);
+      }
+      if (this.silent && this.state !== 'sleep') this.setState('sleep', 1e6);
+      this.step(dt, time);
+    }
+
+    this.fxUpdate(dt, time);
+  }
+
+  // ---------------- 拖拽 / 下落
+  stepDrag(dt, time) {
+    Object.assign(this.pose, DEFAULT_POSE);
+    this.pose.x = this.x;
+    this.pose.y = this.y;
+    this.pose.yaw = this.dragYaw ?? 0.15;
+    this.pose.bodyPitch = 0.1;
+    this.pose.bodyRoll = Math.sin(time * 14) * 0.09;
+    this.pose.legFL = -0.55 + Math.sin(time * 9) * 0.15;
+    this.pose.legFR = -0.7 + Math.sin(time * 9 + 1) * 0.15;
+    this.pose.legHL = 0.5;
+    this.pose.kneeHL = -0.5;
+    this.pose.legHR = 0.4;
+    this.pose.kneeHR = -0.4;
+    this.pose.eyeOpen = 0.55;
+    this.pose.tailCurl = 0.55;
+    this.pose.tailLift = 0.35;
+  }
+
+  drop() {
+    this.dragging = false;
+    this.state = 'fall';
+    this.stateT = 0;
+    this.vy = 0;
+  }
+
+  stepFall(dt, time) {
+    this.vy -= 13 * dt;
+    this.y += this.vy * dt;
+    if (this.y <= 0) {
+      this.y = 0;
+      this.squashT = 0.28;
+      this.onSound?.('thud');
+      this.state = 'sit';
+      this.stateT = 0;
+      this.duration = rand(4, 7);
+      return;
+    }
+    Object.assign(this.pose, DEFAULT_POSE);
+    this.pose.x = this.x;
+    this.pose.y = this.y;
+    this.pose.bodyPitch = -0.1;
+    this.pose.legFL = -0.5;
+    this.pose.legFR = -0.5;
+    this.pose.legHL = 0.7;
+    this.pose.legHR = 0.7;
+    this.pose.eyeOpen = 0.8;
+  }
+
+  // ---------------- 行为分派
+  step(dt, time) {
+    const P = this.pose;
+    Object.assign(P, DEFAULT_POSE);
+    P.x = this.x;
+    P.y = this.y;
+
+    // 落地挤压的回弹
+    if (this.squashT > 0) {
+      this.squashT -= dt;
+      P.squashY = 0.86;
+    }
+
+    const gaze = this.gazePose();
+
+    switch (this.state) {
+      case 'sit':
+        this.poseSit(P, time, gaze);
+        break;
+      case 'walk':
+        this.poseWalk(P, dt, time, 1, gaze);
+        break;
+      case 'run':
+        this.poseWalk(P, dt, time, 1.9, gaze);
+        break;
+      case 'sleep':
+      case 'nap':
+        this.poseSleep(P, time);
+        break;
+      case 'eat':
+        this.poseEat(P, dt, time);
+        break;
+      case 'groom':
+        this.poseGroom(P, time, gaze);
+        break;
+      case 'stretch':
+        this.poseStretch(P, time);
+        break;
+      case 'pounce':
+        this.posePounce(P, dt, time);
+        break;
+      case 'pet':
+        this.posePet(P, time);
+        break;
+      case 'fall':
+        this.stepFall(dt, time);
+        break;
+      default:
+        this.poseSit(P, time, gaze);
+    }
+  }
+
+  gazePose() {
+    if (this.pointerX == null) return { yaw: 0, pitch: 0 };
+    const d = this.pointerX - this.x;
+    return { yaw: Math.max(-0.55, Math.min(0.55, d * 0.12)), pitch: 0.02 };
+  }
+
+  faceToward(dir) {
+    // 行走朝向前进方向，但头回望镜头
+    return dir > 0 ? 1.0 : -1.0;
+  }
+
+  poseSit(P, time, gaze) {
+    const t = time;
+    P.yaw = 0.3 + Math.sin(t * 0.35) * 0.12;
+    P.headYaw = gaze.yaw;
+    P.headRoll = Math.sin(t * 0.5) * 0.05;
+    P.bodyPitch = -0.14;
+    P.bob = -0.05 + Math.sin(t * 1.8) * 0.006;
+    P.legFL = -0.08;
+    P.legFR = -0.08;
+    P.legHL = 1.15;
+    P.kneeHL = -1.35;
+    P.legHR = 1.15;
+    P.kneeHR = -1.35;
+    P.tailCurl = 1.05;
+    P.tailWrap = 0.55;
+    P.eyeOpen = 1;
+  }
+
+  poseWalk(P, dt, time, speedMul, gaze) {
+    const speed = 0.9 * speedMul;
+    this.x += this.dir * speed * dt;
+    if (this.x > this.bounds) {
+      this.x = this.bounds;
+      this.dir = -1;
+    } else if (this.x < -this.bounds) {
+      this.x = -this.bounds;
+      this.dir = 1;
+    }
+    const ph = time * (7.5 * speedMul);
+    P.x = this.x;
+    P.yaw = this.faceToward(this.dir) * 0.98;
+    P.headYaw = -P.yaw * 0.72 + gaze.yaw * 0.4;
+    P.bodyPitch = 0.03 * speedMul;
+    P.bob = Math.abs(Math.sin(ph)) * 0.028 * speedMul - 0.015;
+    P.legFL = Math.sin(ph) * 0.55;
+    P.kneeFL = Math.max(0, -Math.sin(ph)) * 0.55;
+    P.legFR = Math.sin(ph + Math.PI) * 0.55;
+    P.kneeFR = Math.max(0, -Math.sin(ph + Math.PI)) * 0.55;
+    P.legHL = Math.sin(ph + Math.PI * 0.95) * 0.45;
+    P.kneeHL = Math.max(0, Math.sin(ph + Math.PI * 0.95)) * 0.4;
+    P.legHR = Math.sin(ph + Math.PI * 1.95) * 0.45;
+    P.kneeHR = Math.max(0, Math.sin(ph + Math.PI * 1.95)) * 0.4;
+    P.tailCurl = 0.85;
+    P.tailWrap = 0.1;
+    P.headPitch = 0.03;
+  }
+
+  poseSleep(P, time) {
+    const breath = Math.sin(time * 1.1) * 0.5 + 0.5;
+    // 侧躺/趴睡的"面包"造型：身体侧过来，头低下去枕在前爪上
+    P.yaw = 1.12;
+    P.headPitch = 0.3;
+    P.headRoll = 0.45;
+    P.headYaw = -0.32;
+    P.bodyPitch = 0.02;
+    P.bob = -0.17 + breath * 0.012;
+    P.squashY = 0.94 + breath * 0.02;
+    P.legFL = 1.35;
+    P.kneeFL = -1.55;
+    P.legFR = 1.3;
+    P.kneeFR = -1.5;
+    P.legHL = 1.2;
+    P.kneeHL = -1.4;
+    P.legHR = 1.2;
+    P.kneeHR = -1.4;
+    P.tailCurl = 1.3;
+    P.tailWrap = 1.15;
+    P.eyeOpen = 0.04;
+    P.earL = -0.12;
+    P.earR = -0.12;
+  }
+
+  poseEat(P, dt, time) {
+    P.yaw = 0.22;
+    P.bodyPitch = 0.16;
+    P.bob = -0.05;
+    P.headPitch = 0.6 + Math.sin(time * 7) * 0.08;
+    P.headYaw = 0.05;
+    P.legFL = 0.05;
+    P.legFR = 0.05;
+    P.legHL = 1.0;
+    P.kneeHL = -1.1;
+    P.legHR = 1.0;
+    P.kneeHR = -1.1;
+    P.tailCurl = 0.75;
+    P.tailWrap = 0.55;
+
+    // 一口一口吃掉碗里的饭
+    this.foodTimer = (this.foodTimer || 0) + dt;
+    if (this.foodTimer > 0.55) {
+      this.foodTimer = 0;
+      const left = this.food.filter((m) => m.visible);
+      if (left.length) {
+        left[left.length - 1].visible = false;
+        this.onSound?.('crunch');
+      }
+    }
+  }
+
+  poseGroom(P, time, gaze) {
+    const licking = Math.sin(time * 5.5) * 0.5 + 0.5;
+    P.yaw = -0.18;
+    P.bodyPitch = -0.12;
+    P.headPitch = 0.42 + licking * 0.14;
+    P.headYaw = -0.3;
+    P.headRoll = 0.12;
+    P.legFL = -0.05;
+    P.legFR = -1.45 - licking * 0.12;
+    P.kneeFR = 1.75;
+    P.legHL = 1.2;
+    P.kneeHL = -1.35;
+    P.legHR = 1.2;
+    P.kneeHR = -1.35;
+    P.tailCurl = 0.8;
+    P.tailWrap = 0.55;
+    P.eyeOpen = 0.35;
+  }
+
+  poseStretch(P, time) {
+    const k = Math.sin((this.stateT / this.duration) * Math.PI);
+    P.yaw = 0.28;
+    P.bodyPitch = 0.18 * k;
+    P.bob = -0.12 * k;
+    P.headPitch = -0.3 * k;
+    P.legFL = -1.0 * k;
+    P.legFR = -1.0 * k;
+    P.legHL = 0.25;
+    P.legHR = 0.25;
+    P.tailCurl = 0.55;
+    P.tailLift = 0.5 * k;
+    P.eyeOpen = 0.6;
+  }
+
+  posePet(P, time) {
+    P.yaw = 0.2;
+    P.headPitch = -0.28;
+    P.headRoll = Math.sin(time * 3) * 0.08;
+    P.bodyPitch = -0.16;
+    P.bob = -0.06;
+    P.legFL = -0.1;
+    P.legFR = -0.1;
+    P.legHL = 1.1;
+    P.kneeHL = -1.3;
+    P.legHR = 1.1;
+    P.kneeHR = -1.3;
+    P.tailCurl = 1.0;
+    P.tailWrap = 0.5;
+    P.eyeOpen = 0.25;
+  }
+
+  posePounce(P, dt, time) {
+    const plan = this.pouncePlan;
+    if (!plan) {
+      this.poseSit(P, time, { yaw: 0, pitch: 0 });
+      return;
+    }
+    plan.t += dt;
+    const bf = this.butterfly.fly(time, dt, plan.targetX);
+
+    if (plan.phase === 'lock') {
+      P.yaw = 0.22;
+      P.headPitch = -0.2;
+      P.headYaw = 0.1;
+      P.eyeOpen = 1;
+      P.pupil = 1.5;
+      P.earL = 0.12;
+      P.earR = 0.12;
+      P.legHL = 0.9;
+      P.kneeHL = -1.0;
+      P.legHR = 0.9;
+      P.kneeHR = -1.0;
+      P.tailCurl = 0.9;
+      if (plan.t > 0.45) {
+        plan.phase = 'wiggle';
+        plan.t = 0;
+      }
+    } else if (plan.phase === 'wiggle') {
+      P.yaw = 0.3;
+      P.bodyPitch = 0.22;
+      P.bob = -0.12;
+      P.headPitch = 0.1;
+      P.headRoll = 0.05;
+      P.legFL = 0.35;
+      P.legFR = 0.35;
+      P.legHL = 1.25;
+      P.kneeHL = -1.45;
+      P.legHR = 1.25;
+      P.kneeHR = -1.45;
+      P.bodyRoll = Math.sin(plan.t * 34) * 0.05;
+      P.tailCurl = 0.8;
+      P.tailWrap = 0.2;
+      P.pupil = 1.6;
+      if (plan.t > 0.6) {
+        plan.phase = 'jump';
+        plan.t = 0;
+        plan.startX = this.x;
+        this.onSound?.('hop');
+      }
+    } else if (plan.phase === 'jump') {
+      const k = Math.min(1, plan.t / 0.42);
+      this.x = plan.startX + (plan.targetX - plan.startX) * k;
+      const jumpH = 0.62;
+      this.y = Math.sin(k * Math.PI) * jumpH;
+      P.x = this.x;
+      P.y = this.y;
+      P.yaw = plan.targetX >= plan.startX ? 0.75 : -0.75;
+      P.bodyPitch = -0.2;
+      P.legFL = -1.1;
+      P.kneeFL = 0.4;
+      P.legFR = -1.3;
+      P.kneeFR = 0.5;
+      P.legHL = 0.85;
+      P.legHR = 0.95;
+      P.tailCurl = 0.5;
+      P.tailLift = 0.4;
+      P.eyeOpen = 1;
+      P.pupil = 1.6;
+      if (plan.success) this.butterfly.flee = 0;
+      else this.butterfly.flee = Math.min(1, plan.t * 4);
+      if (k >= 1) {
+        plan.phase = 'land';
+        plan.t = 0;
+        this.y = 0;
+      }
+    } else if (plan.phase === 'land') {
+      this.y = 0;
+      P.bodyPitch = -0.25;
+      P.squashY = 0.82;
+      P.bob = -0.12;
+      P.legFL = -0.7;
+      P.legFR = -0.7;
+      P.headPitch = 0.25;
+      P.eyeOpen = 1;
+      if (plan.t > 0.28) {
+        plan.phase = 'react';
+        plan.t = 0;
+        if (plan.success) this.onSound?.('catch');
+      }
+    } else if (plan.phase === 'react') {
+      if (plan.success) {
+        // 抓到了：低头按住，蝴蝶消失
+        this.butterfly.flee = 1;
+        if (plan.t > 0.3) this.butterfly.group.visible = false;
+        P.yaw = 0.3;
+        P.headPitch = 0.7;
+        P.headYaw = 0.1;
+        P.eyeOpen = 0.35;
+        P.legFR = -1.1;
+        P.kneeFR = 1.3;
+      } else {
+        // 扑空：愣住，然后假装舔爪
+        this.butterfly.group.visible = plan.t < 1.4;
+        P.yaw = 0.26;
+        P.headPitch = plan.t < 0.5 ? 0.12 : 0.55;
+        P.headYaw = 0.05;
+        P.eyeOpen = plan.t < 0.5 ? 1 : 0.4;
+        P.legFR = plan.t < 0.5 ? -0.2 : -1.3;
+        P.kneeFR = plan.t < 0.5 ? 0 : 1.6;
+      }
+    }
+  }
+
+  fxUpdate(dt, time) {
+    // 爱心
+    for (let i = this.hearts.length - 1; i >= 0; i--) {
+      const h = this.hearts[i];
+      h.userData.life -= dt;
+      h.position.x += h.userData.vx * dt;
+      h.position.y += h.userData.vy * dt;
+      h.material.opacity = Math.max(0, h.userData.life);
+      if (h.userData.life <= 0) {
+        this.fx.remove(h);
+        h.material.dispose();
+        this.hearts.splice(i, 1);
+      }
+    }
+    // 蝴蝶始终在飞（可见时）
+    if (this.butterfly.group.visible && this.state !== 'pounce') {
+      this.butterfly.fly(time, dt, this.butterfly.baseX);
+    }
+    if (this.state === 'pounce' && this.pouncePlan) {
+      this.butterfly.fly(time, dt, this.pouncePlan.targetX);
+    }
+  }
+}
