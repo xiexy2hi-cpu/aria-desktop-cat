@@ -30,3 +30,6 @@ out/
 # 宣传物料产物（可用 promo/make.py 重新生成）
 promo/*.png
 promo/*.mp4
+
+# 内部交接文档：只保留本地，不公开
+docs/HANDOFF.md
