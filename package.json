@@ -1,75 +1,13 @@
 {
-    "name":  "desktop-cat",
-    "version":  "0.1.0",
-    "private":  true,
-    "description":  "Aria小猫咪 - 圆润卡通风格的 Windows 桌面宠物",
-    "main":  "main.js",
-    "author":  "Aria 小猫咪项目作者",
-    "license":  "SEE LICENSE IN LICENSE",
-    "scripts":  {
-                    "start":  "electron .",
-                    "icon":  "node scripts/make-icon.js",
-                    "dist":  "electron-builder --win nsis --x64",
-                    "dist:dir":  "electron-builder --win dir --x64"
-                },
-    "build":  {
-                  "appId":  "com.aria.desktopcat",
-                  "productName":  "Aria",
-                  "copyright":  "Copyright © 2026 Aria 小猫咪项目作者",
-                  "directories":  {
-                                      "output":  "dist"
-                                  },
-                  "files":  [
-                                "main.js",
-                                "preload.js",
-                                "renderer/**/*",
-                                "assets/**/*",
-                                "package.json"
-                            ],
-                  "asar":  true,
-                  "asarUnpack":  [
-                                     "assets/**"
-                                 ],
-                  "win":  {
-                              "target":  [
-                                             {
-                                                 "target":  "nsis",
-                                                 "arch":  [
-                                                              "x64"
-                                                          ]
-                                             }
-                                         ],
-                              "icon":  "assets/icon.png",
-                              "artifactName":  "Aria-DesktopCat-${version}-Setup.${ext}"
-                          },
-                  "nsis":  {
-                               "oneClick":  false,
-                               "perMachine":  false,
-                               "allowElevation":  true,
-                               "allowToChangeInstallationDirectory":  true,
-                               "createDesktopShortcut":  true,
-                               "createStartMenuShortcut":  true,
-                               "shortcutName":  "Aria",
-                               "installerLanguages":  [
-                                                          "zh_CN"
-                                                      ],
-                               "language":  "2052",
-                               "deleteAppDataOnUninstall":  false
-                           },
-                  "publish":  [
-                                  {
-                                      "provider":  "github",
-                                      "owner":  "xiexy2hi-cpu",
-                                      "repo":  "aria-desktop-cat"
-                                  }
-                              ]
-              },
-    "devDependencies":  {
-                            "electron":  "^33.4.11",
-                            "electron-builder":  "^26.18.0"
-                        },
-    "dependencies":  {
-                         "electron-updater":  "^6.8.11",
-                         "three":  "^0.170.0"
-                     }
+  "name": "desktop-cat",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Aria小猫咪 - 圆润卡通风格的 Windows 桌面宠物",
+  "main": "main.js",
+  "author": "Aria 小猫咪项目作者",
+  "license": "SEE LICENSE IN LICENSE",
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "three": "^0.170.0"
+  }
 }

@@ -16,6 +16,7 @@ const SET = {
   groom: ['groom_1', 'groom_2', 'groom_3'],
   stretch: ['stretch_1', 'stretch_2'],
   pet: ['pet_1', 'pet_2'],
+  cuddle: ['cuddle_1', 'cuddle_2'],
   pounce: ['pounce_1', 'pounce_2', 'pounce_3'],
 };
 const ALL = [...new Set(Object.values(SET).flat())];
@@ -137,6 +138,8 @@ export function createFramesCat() {
         return SET.groom[Math.floor(t * 1.5) % 3];
       case 'pet':
         return SET.pet[Math.floor(t * 2.6) % 2];
+      case 'cuddle':
+        return SET.cuddle[Math.floor((brain?.stateT ?? t) * 1.25) % SET.cuddle.length];
       case 'stretch': {
         const k = brain && brain.duration > 0 ? brain.stateT / brain.duration : 0.5;
         return k < 0.45 ? 'stretch_1' : 'stretch_2';
@@ -156,7 +159,7 @@ export function createFramesCat() {
 
   function isIdle(st) {
     return st !== 'walk' && st !== 'run' && st !== 'sleep' && st !== 'nap' &&
-      st !== 'eat' && st !== 'groom' && st !== 'stretch' && st !== 'pounce';
+      st !== 'eat' && st !== 'groom' && st !== 'stretch' && st !== 'pounce' && st !== 'cuddle';
   }
 
   function applyPose(dt, t) {
@@ -187,7 +190,9 @@ export function createFramesCat() {
     // 朝向：素材朝右，yaw>0（向右走）用原图，yaw<0（向左走）镜像
     const yaw = pose.yaw || 0;
     if (Math.abs(yaw) > 0.18) lastFlip = yaw < 0;
-    quad.scale.x = lastFlip ? -1 : 1;
+    const cuddleBreath = st === 'cuddle' ? 1 + Math.sin(t * 4.2) * 0.012 : 1;
+    quad.scale.set(lastFlip ? -cuddleBreath : cuddleBreath, cuddleBreath, 1);
+    quad.position.y = QUAD_Y + (st === 'cuddle' ? Math.sin(t * 4.2) * 0.006 : 0);
 
     // 影子
     const wide = st === 'sleep' || st === 'nap' || st === 'eat' || st === 'pounce' || st === 'stretch';

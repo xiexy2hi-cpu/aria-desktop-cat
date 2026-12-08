@@ -39,6 +39,7 @@ const DURATION = {
   groom: [4, 7],
   stretch: [1.8, 2.4],
   pounce: [4.2, 4.6],
+  cuddle: [4.2, 4.2],
 };
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -106,6 +107,7 @@ export class PetBrain {
     this.bounds = 8;
     this.tonightAwake = false;
     this.silent = false;
+    this.remoteWakeRemaining = 0;
     this.profile = SCHEDULE[2];
     this.pointerX = null;
     this.dragging = false;
@@ -213,6 +215,17 @@ export class PetBrain {
     this.onSound?.('purr');
   }
 
+  cuddle() {
+    this.remoteWakeRemaining = DURATION.cuddle[0];
+    this.setState('cuddle', DURATION.cuddle[0]);
+    this.spawnHearts(4);
+    if (!this.silent) this.onSound?.('purr');
+  }
+
+  remotePet() {
+    this.cuddle();
+  }
+
   meow() {
     this.spawnHearts(2);
     this.onSound?.('meow');
@@ -234,9 +247,10 @@ export class PetBrain {
   update(dt, now, time) {
     const mins = now.getHours() * 60 + now.getMinutes();
     const prof = currentProfile(mins, this.tonightAwake);
+    const remoteWakeActive = this.remoteWakeRemaining > 0;
     if (prof.id !== this.profile.id) {
       this.profile = prof;
-      if (prof.silent) this.setState('sleep', 1e6);
+      if (prof.silent && !remoteWakeActive) this.setState('sleep', 1e6);
     }
     this.silent = !!prof.silent;
     // 打烊结束后要自己醒过来（sleep 的 1e6 时长不会自然到点）
@@ -249,11 +263,12 @@ export class PetBrain {
       if (this.stateT >= this.duration && this.state !== 'sleep') {
         this.pick(now);
       }
-      if (this.silent && this.state !== 'sleep') this.setState('sleep', 1e6);
+      if (this.silent && this.state !== 'sleep' && !remoteWakeActive) this.setState('sleep', 1e6);
       this.step(dt, time);
     }
 
     this.fxUpdate(dt, time);
+    if (this.remoteWakeRemaining > 0) this.remoteWakeRemaining = Math.max(0, this.remoteWakeRemaining - dt);
   }
 
   // ---------------- 拖拽 / 下落
@@ -348,6 +363,9 @@ export class PetBrain {
         break;
       case 'pet':
         this.posePet(P, time);
+        break;
+      case 'cuddle':
+        this.poseSit(P, time, gaze);
         break;
       case 'fall':
         this.stepFall(dt, time);

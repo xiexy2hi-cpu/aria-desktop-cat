@@ -92,6 +92,14 @@ function setInteractive(v) {
 let dragging = false;
 let downPt = { x: 0, y: 0 };
 let grabOffset = 0;
+let lastCuddleSentAt = 0;
+
+function sendLocalCuddle() {
+  const now = Date.now();
+  if (now - lastCuddleSentAt < 900) return;
+  lastCuddleSentAt = now;
+  window.pet?.sendCuddle?.();
+}
 
 window.addEventListener('pointermove', (e) => {
   if (dragging) {
@@ -127,6 +135,7 @@ window.addEventListener('pointerup', (e) => {
   if (moved < 6) {
     brain.dragging = false;
     brain.pet();
+    sendLocalCuddle();
   } else {
     brain.drop();
   }
@@ -134,7 +143,7 @@ window.addEventListener('pointerup', (e) => {
 });
 
 window.addEventListener('dblclick', (e) => {
-  if (catHit(e.clientX, e.clientY)) brain.meow();
+  if (catHit(e.clientX, e.clientY)) brain.cuddle();
 });
 
 // 鼠标离开窗口时兜底恢复穿透
@@ -162,6 +171,13 @@ function handleCommand({ cmd, value } = {}) {
       break;
     case 'pet':
       brain.pet();
+      sendLocalCuddle();
+      break;
+    case 'cuddle':
+      brain.cuddle();
+      break;
+    case 'remote-cuddle':
+      brain.remotePet();
       break;
     case 'meow':
       brain.meow();

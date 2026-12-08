@@ -1,6 +1,7 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, Notification } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, Notification, safeStorage, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const { randomUUID } = require('node:crypto');
 const { autoUpdater } = require('electron-updater');
 
 if (!app.requestSingleInstanceLock()) {
@@ -13,13 +14,22 @@ let tray = null;
 let quitting = false;
 let interactiveNow = false;
 
+const DEFAULT_CUDDLE_RELAY_URL = 'https://aria-cuddle-relay.xiexy2hi.workers.dev';
+
 const settings = {
   scale: 1,
   mute: false,
   tonightAwake: false,
   openAtLogin: false,
   autoUpdate: true,
+  syncCuddles: true,
+  cuddleRelayUrl: DEFAULT_CUDDLE_RELAY_URL,
 };
+
+let cuddleCredential = null;
+let cuddleStatus = 'unpaired';
+let cuddlePeerOnline = false;
+let cuddleError = '';
 
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
 
@@ -29,6 +39,7 @@ function loadSettings() {
   } catch {
     /* 首次运行 */
   }
+  if (!settings.cuddleRelayUrl) settings.cuddleRelayUrl = DEFAULT_CUDDLE_RELAY_URL;
 }
 
 function saveSettings() {
@@ -38,6 +49,180 @@ function saveSettings() {
   } catch {
     /* ignore */
   }
+}
+
+const cuddleCredentialPath = () => path.join(app.getPath('userData'), 'cuddle-credential.bin');
+
+function formatInviteCode(code) {
+  return String(code).match(/.{1,6}/g)?.join(' ') || String(code);
+}
+
+function parseCuddleInvite(rawInvite, defaultUrl) {
+  const text = String(rawInvite || '').normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/g, '');
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const rawUrl = lines.find((line) => /^https:\/\//i.test(line)) || defaultUrl;
+  const codeLine = lines.find((line) => {
+    const compact = line.replace(/\s+/g, '');
+    return /^[A-Za-z0-9_-]{20,40}$/.test(compact);
+  });
+  if (!codeLine) throw new Error('没找到配对码。请粘贴完整邀请，或只粘贴 20–40 位配对码');
+  const hasGroups = /\s/.test(codeLine);
+  const inviteCode = codeLine.replace(/\s+/g, '');
+  if (hasGroups && /^[0-9A-HJKMNP-TV-Z\s]+$/i.test(codeLine)) {
+    return { rawUrl, inviteCode: inviteCode.toUpperCase() };
+  }
+  return { rawUrl, inviteCode };
+}
+
+function loadCuddleCredential() {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return;
+    const encoded = fs.readFileSync(cuddleCredentialPath(), 'utf8');
+    cuddleCredential = JSON.parse(safeStorage.decryptString(Buffer.from(encoded, 'base64')));
+    settings.cuddleRelayUrl = cuddleCredential.relayUrl;
+    cuddleStatus = 'offline';
+  } catch {
+    cuddleCredential = null;
+  }
+}
+
+function persistCuddleCredential(value) {
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('Windows 安全存储不可用，无法安全保存贴贴配对凭据');
+  }
+  const encrypted = safeStorage.encryptString(JSON.stringify(value)).toString('base64');
+  fs.mkdirSync(path.dirname(cuddleCredentialPath()), { recursive: true });
+  fs.writeFileSync(cuddleCredentialPath(), encrypted, 'utf8');
+  cuddleCredential = value;
+}
+
+function saveCuddleCredential(value) {
+  persistCuddleCredential(value);
+  settings.cuddleRelayUrl = value.relayUrl;
+  settings.syncCuddles = true;
+  saveSettings();
+}
+
+function clearCuddleCredential() {
+  try { fs.unlinkSync(cuddleCredentialPath()); } catch {}
+  cuddleCredential = null;
+  cuddlePeerOnline = false;
+  cuddleError = '';
+  cuddleStatus = 'unpaired';
+  if (win && !win.isDestroyed()) win.webContents.send('cuddle-relay-disconnect');
+  publishCuddleState();
+}
+
+function cuddleSnapshot() {
+  const inviteExpiresAt = Number(cuddleCredential?.inviteExpiresAt) || null;
+  const inviteText = cuddleCredential?.pairComplete !== true
+    && cuddleCredential?.inviteCode
+    && inviteExpiresAt > Date.now()
+    ? `Aria贴贴配对\n${cuddleCredential.relayUrl}\n${formatInviteCode(cuddleCredential.inviteCode)}`
+    : '';
+  return {
+    paired: !!cuddleCredential,
+    pairState: !cuddleCredential ? 'unpaired' : cuddleCredential.pairComplete === true ? 'paired' : 'pending',
+    status: cuddleStatus,
+    peerOnline: cuddlePeerOnline,
+    error: cuddleError,
+    relayUrl: cuddleCredential?.relayUrl || settings.cuddleRelayUrl || '',
+    inviteText,
+    inviteExpiresAt,
+  };
+}
+
+function publishCuddleState() {
+  const value = cuddleSnapshot();
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    settingsWin.webContents.send('cmd', { cmd: 'cuddle-state', value });
+  }
+}
+
+function setCuddleStatus(status, { peerOnline = cuddlePeerOnline, error = '' } = {}) {
+  cuddleStatus = status;
+  cuddlePeerOnline = !!peerOnline;
+  cuddleError = String(error || '');
+  publishCuddleState();
+}
+
+function updateCuddlePairState(pairComplete, inviteExpiresAt) {
+  if (!cuddleCredential || typeof pairComplete !== 'boolean') return;
+  const next = { ...cuddleCredential, pairComplete };
+  if (pairComplete) {
+    delete next.inviteCode;
+    next.inviteExpiresAt = null;
+  } else if (Number.isSafeInteger(inviteExpiresAt) && inviteExpiresAt > 0) {
+    next.inviteExpiresAt = inviteExpiresAt;
+    if (inviteExpiresAt <= Date.now()) delete next.inviteCode;
+  }
+  if (next.pairComplete === cuddleCredential.pairComplete
+    && next.inviteExpiresAt === cuddleCredential.inviteExpiresAt
+    && next.inviteCode === cuddleCredential.inviteCode) return;
+  try {
+    persistCuddleCredential(next);
+    publishCuddleState();
+  } catch (error) {
+    console.error('[cuddle] 配对状态保存失败', error);
+  }
+}
+
+function relayUrl(value) {
+  let url;
+  try { url = new URL(String(value || '').trim()); } catch { throw new Error('请输入有效的 Cloudflare Worker 地址'); }
+  if (url.protocol !== 'https:' || url.username || url.password) {
+    throw new Error('中继地址必须是 HTTPS 地址');
+  }
+  if (!url.hostname.endsWith('.workers.dev')) {
+    throw new Error('当前版本请使用 Cloudflare 提供的 workers.dev 地址');
+  }
+  return url.origin;
+}
+
+function validatePairCredentials(result, includeInvite = false) {
+  if (!result || !/^[a-f0-9]{32}$/.test(result.pairId || '') || !/^[A-Za-z0-9_-]{40,50}$/.test(result.deviceToken || '')) {
+    throw new Error('中继服务返回的配对凭据无效');
+  }
+  if (includeInvite && !/^[A-Za-z0-9_-]{20,40}$/.test(result.inviteCode || '')) {
+    throw new Error('中继服务返回的邀请码无效');
+  }
+  if (includeInvite && (!Number.isSafeInteger(Number(result.inviteExpiresAt)) || Number(result.inviteExpiresAt) <= Date.now())) {
+    throw new Error('中继服务返回的邀请码有效期无效');
+  }
+  return result;
+}
+
+async function relayPost(baseUrl, endpoint, body) {
+  const response = await fetch(`${baseUrl}${endpoint}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || `中继服务返回 HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+function sendCuddleRelayConfig() {
+  if (!win || win.isDestroyed()) return;
+  if (!settings.syncCuddles || !cuddleCredential) {
+    win.webContents.send('cuddle-relay-disconnect');
+    return;
+  }
+  win.webContents.send('cuddle-relay-config', {
+    relayUrl: cuddleCredential.relayUrl,
+    pairId: cuddleCredential.pairId,
+    deviceToken: cuddleCredential.deviceToken,
+  });
+}
+
+function isSettingsSender(event) {
+  return !!settingsWin && !settingsWin.isDestroyed() && event.sender === settingsWin.webContents;
 }
 
 // 开机自启：写 HKCU\...\Run。开发模式（electron.exe .）不注册，避免把调试入口写进系统
@@ -257,6 +442,7 @@ function buildTray() {
     { label: '喂饭', click: () => send('feed') },
     { label: '让它睡一会儿', click: () => send('sleep') },
     { label: '摸摸它', click: () => send('pet') },
+    { label: '二丫和黑猫贴贴', click: () => send('cuddle') },
     { type: 'separator' },
     {
       label: '大小',
@@ -378,12 +564,148 @@ ipcMain.on('opacity', (_e, v) => {
   win.setOpacity(Math.max(0.2, Math.min(1, Number(v) || 1)));
 });
 
-ipcMain.handle('get-settings', () => ({
-  ...settings,
-  packaged: app.isPackaged,
-  version: app.getVersion(),
-  update: { ...update },
-}));
+ipcMain.handle('get-settings', (event) => {
+  if (!isSettingsSender(event)) throw new Error('只能从设置窗口读取设置');
+  return {
+    ...settings,
+    packaged: app.isPackaged,
+    version: app.getVersion(),
+    update: { ...update },
+    relay: cuddleSnapshot(),
+  };
+});
+
+ipcMain.on('cuddle-relay-ready', (event) => {
+  if (win && !win.isDestroyed() && event.sender === win.webContents) sendCuddleRelayConfig();
+});
+
+ipcMain.on('cuddle-relay-state', (event, value = {}) => {
+  if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
+  if (!cuddleCredential) {
+    setCuddleStatus('unpaired', { peerOnline: false });
+    return;
+  }
+  const allowed = new Set(['connecting', 'connected', 'offline', 'error']);
+  if (!allowed.has(value.status)) return;
+  if (typeof value.pairComplete === 'boolean') {
+    updateCuddlePairState(value.pairComplete, value.inviteExpiresAt);
+  }
+  setCuddleStatus(value.status, { peerOnline: value.peerOnline, error: value.error });
+});
+
+ipcMain.on('cuddle-relay-revoked', (event) => {
+  if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
+  clearCuddleCredential();
+  saveSettings();
+});
+
+ipcMain.on('cuddle-relay-event', (event, value = {}) => {
+  if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
+  if (value.type !== 'cuddle' || typeof value.id !== 'string' || value.id.length > 64) return;
+  const sentAt = Number(value.sentAt);
+  if (!Number.isFinite(sentAt) || Date.now() - sentAt > 30_000 || sentAt - Date.now() > 5_000) return;
+  send('remote-cuddle', { id: value.id, sentAt });
+});
+
+ipcMain.on('send-cuddle', (event) => {
+  if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
+  if (!settings.syncCuddles || !cuddleCredential || cuddleCredential.pairComplete !== true || cuddleStatus !== 'connected') return;
+  win.webContents.send('cuddle-relay-send', { type: 'cuddle', id: randomUUID() });
+});
+
+ipcMain.handle('cuddle-create-invite', async (event, rawUrl) => {
+  if (!isSettingsSender(event)) throw new Error('只能从设置窗口创建配对邀请');
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows 安全存储不可用，无法安全保存贴贴配对凭据');
+
+  if (cuddleCredential?.pairComplete === true) {
+    throw new Error('对方已经加入配对；如需换人，请先解除配对');
+  }
+
+  const baseUrl = cuddleCredential?.relayUrl || relayUrl(rawUrl);
+  try {
+    if (cuddleCredential) {
+      try {
+        const result = validatePairCredentials(await relayPost(baseUrl, '/v1/pair/refresh', {
+          pairId: cuddleCredential.pairId,
+          deviceToken: cuddleCredential.deviceToken,
+        }), true);
+        saveCuddleCredential({
+          ...cuddleCredential,
+          inviteCode: result.inviteCode,
+          inviteExpiresAt: result.inviteExpiresAt,
+          pairComplete: false,
+        });
+        return { inviteText: cuddleSnapshot().inviteText, relay: cuddleSnapshot() };
+      } catch (error) {
+        if (error.status === 409) {
+          updateCuddlePairState(true, null);
+          return { inviteText: '', relay: cuddleSnapshot() };
+        }
+        throw error;
+      }
+    }
+
+    const newRelayUrl = relayUrl(rawUrl);
+    const result = validatePairCredentials(await relayPost(newRelayUrl, '/v1/pair/create', {}), true);
+    saveCuddleCredential({
+      relayUrl: newRelayUrl,
+      pairId: result.pairId,
+      deviceToken: result.deviceToken,
+      inviteCode: result.inviteCode,
+      inviteExpiresAt: result.inviteExpiresAt,
+      pairComplete: false,
+    });
+    setCuddleStatus('connecting');
+    sendCuddleRelayConfig();
+    return { inviteText: cuddleSnapshot().inviteText, relay: cuddleSnapshot() };
+  } catch (error) {
+    const message = error.name === 'TimeoutError'
+      ? '连接 Cloudflare 超时，请检查网络后重试'
+      : error.message || '创建邀请失败';
+    setCuddleStatus('error', { error: message });
+    throw new Error(message);
+  }
+});
+
+ipcMain.handle('cuddle-join-invite', async (event, rawInvite) => {
+  if (!isSettingsSender(event)) throw new Error('只能从设置窗口加入配对');
+  if (cuddleCredential) throw new Error('已经配对；请先解除当前配对');
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows 安全存储不可用，无法安全保存贴贴配对凭据');
+  const { rawUrl, inviteCode } = parseCuddleInvite(rawInvite, settings.cuddleRelayUrl);
+  const baseUrl = relayUrl(rawUrl);
+  try {
+    const result = validatePairCredentials(await relayPost(baseUrl, '/v1/pair/join', { inviteCode }));
+    saveCuddleCredential({ relayUrl: baseUrl, pairId: result.pairId, deviceToken: result.deviceToken, pairComplete: true });
+    setCuddleStatus('connecting');
+    sendCuddleRelayConfig();
+    return { relay: cuddleSnapshot() };
+  } catch (error) {
+    setCuddleStatus('error', { error: error.message });
+    throw error;
+  }
+});
+
+ipcMain.handle('cuddle-unlink', async (event) => {
+  if (!isSettingsSender(event)) throw new Error('只能从设置窗口解除配对');
+  if (!cuddleCredential) return cuddleSnapshot();
+  try {
+    await relayPost(cuddleCredential.relayUrl, '/v1/pair/revoke', {
+      pairId: cuddleCredential.pairId,
+      deviceToken: cuddleCredential.deviceToken,
+    });
+  } catch (error) {
+    if (![403, 404].includes(error.status)) throw error;
+  }
+  clearCuddleCredential();
+  saveSettings();
+  return cuddleSnapshot();
+});
+
+ipcMain.handle('copy-text', (event, value) => {
+  if (!isSettingsSender(event)) throw new Error('只能从设置窗口复制邀请');
+  clipboard.writeText(String(value || '').slice(0, 4000));
+  return true;
+});
 
 // 设置窗口 → 主进程：统一入口，改动立即生效并回写
 ipcMain.handle('set-setting', (_e, key, value) => {
@@ -412,6 +734,11 @@ ipcMain.handle('set-setting', (_e, key, value) => {
       saveSettings();
       if (settings.autoUpdate) checkForUpdates(true);
       break;
+    case 'syncCuddles':
+      settings.syncCuddles = !!value;
+      saveSettings();
+      sendCuddleRelayConfig();
+      break;
     case 'checkUpdate':
       checkForUpdates(true);
       break;
@@ -437,6 +764,7 @@ ipcMain.handle('set-setting', (_e, key, value) => {
     version: app.getVersion(),
     loginItemActive: loginItemEnabled(),
     update: { ...update },
+    relay: cuddleSnapshot(),
   };
 });
 
@@ -453,6 +781,7 @@ app.on('second-instance', () => {
 
 app.whenReady().then(() => {
   loadSettings();
+  loadCuddleCredential();
   createWindow();
   buildTray();
   applyLoginItem(settings.openAtLogin);

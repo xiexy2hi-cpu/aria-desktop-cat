@@ -1,10 +1,131 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+let relaySocket = null;
+let relayConfig = null;
+let retryTimer = null;
+let retryCount = 0;
+let relayStopped = true;
+let relayPeerOnline = false;
+
+function reportRelayState(status, peerOnline = relayPeerOnline, error = '', pairInfo = null) {
+  relayPeerOnline = !!peerOnline;
+  const value = { status, peerOnline: relayPeerOnline, error: String(error || '') };
+  if (pairInfo && typeof pairInfo.pairComplete === 'boolean') {
+    value.pairComplete = pairInfo.pairComplete;
+    value.inviteExpiresAt = Number.isSafeInteger(pairInfo.inviteExpiresAt) ? pairInfo.inviteExpiresAt : null;
+  }
+  ipcRenderer.send('cuddle-relay-state', value);
+}
+
+function stopRelay(clearConfig = true) {
+  relayStopped = true;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  const oldSocket = relaySocket;
+  relaySocket = null;
+  if (oldSocket) {
+    oldSocket.onclose = null;
+    oldSocket.onerror = null;
+    try { oldSocket.close(1000, 'client stopped'); } catch {}
+  }
+  if (clearConfig) relayConfig = null;
+  reportRelayState('offline', false);
+}
+
+function scheduleRelayRetry() {
+  if (relayStopped || !relayConfig || retryTimer) return;
+  const delay = Math.min(30_000, 1_000 * (2 ** Math.min(retryCount, 5)));
+  retryCount += 1;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    openRelay();
+  }, delay);
+}
+
+function openRelay() {
+  if (relayStopped || !relayConfig) return;
+  let socket;
+  try {
+    const url = new URL('/v1/ws', relayConfig.relayUrl);
+    url.protocol = 'wss:';
+    url.searchParams.set('pair', relayConfig.pairId);
+    socket = new WebSocket(url.toString());
+  } catch (error) {
+    reportRelayState('error', false, error && error.message);
+    scheduleRelayRetry();
+    return;
+  }
+
+  relaySocket = socket;
+  reportRelayState('connecting', false);
+  socket.onopen = () => {
+    if (relaySocket !== socket) return;
+    socket.send(JSON.stringify({ type: 'auth', token: relayConfig.deviceToken }));
+  };
+  socket.onmessage = (event) => {
+    if (relaySocket !== socket) return;
+    let message;
+    try { message = JSON.parse(String(event.data)); } catch { return; }
+    if (message.type === 'ready') {
+      retryCount = 0;
+      reportRelayState('connected', relayPeerOnline, '', message);
+    } else if (message.type === 'peer-status') {
+      reportRelayState('connected', !!message.online);
+    } else if (message.type === 'pair-status' && typeof message.pairComplete === 'boolean') {
+      reportRelayState('connected', relayPeerOnline, '', message);
+    } else if (message.type === 'cuddle' && typeof message.id === 'string') {
+      ipcRenderer.send('cuddle-relay-event', {
+        type: 'cuddle',
+        id: message.id,
+        sentAt: Number(message.sentAt),
+      });
+    } else if (message.type === 'revoked') {
+      ipcRenderer.send('cuddle-relay-revoked');
+      stopRelay();
+    }
+  };
+  socket.onerror = () => reportRelayState('offline', false);
+  socket.onclose = () => {
+    if (relaySocket === socket) relaySocket = null;
+    reportRelayState('offline', false);
+    scheduleRelayRetry();
+  };
+}
+
+function connectRelay(config) {
+  stopRelay();
+  relayConfig = config;
+  retryCount = 0;
+  relayStopped = false;
+  openRelay();
+}
+
+ipcRenderer.on('cuddle-relay-config', (_event, config) => {
+  if (!config || typeof config.relayUrl !== 'string' || typeof config.pairId !== 'string' || typeof config.deviceToken !== 'string') {
+    stopRelay();
+    return;
+  }
+  connectRelay(config);
+});
+
+ipcRenderer.on('cuddle-relay-disconnect', () => stopRelay());
+ipcRenderer.on('cuddle-relay-send', (_event, message) => {
+  if (relaySocket?.readyState !== WebSocket.OPEN || message?.type !== 'cuddle') return;
+  relaySocket.send(JSON.stringify({ type: 'cuddle', id: String(message.id || '').slice(0, 64) }));
+});
+window.addEventListener('beforeunload', () => stopRelay());
+ipcRenderer.send('cuddle-relay-ready');
+
 contextBridge.exposeInMainWorld('pet', {
   setInteractive: (on) => ipcRenderer.send('interactive', !!on),
   setOpacity: (v) => ipcRenderer.send('opacity', v),
   getSettings: () => ipcRenderer.invoke('get-settings'),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
+  createCuddleInvite: (url) => ipcRenderer.invoke('cuddle-create-invite', url),
+  joinCuddleInvite: (invite) => ipcRenderer.invoke('cuddle-join-invite', invite),
+  unlinkCuddle: () => ipcRenderer.invoke('cuddle-unlink'),
+  copyText: (value) => ipcRenderer.invoke('copy-text', value),
+  sendCuddle: () => ipcRenderer.send('send-cuddle'),
   onCommand: (cb) => ipcRenderer.on('cmd', (_e, payload) => cb(payload)),
   quit: () => ipcRenderer.send('quit'),
 });
