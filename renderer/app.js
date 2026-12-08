@@ -175,6 +175,7 @@ function handleCommand({ cmd, value } = {}) {
       break;
     case 'cuddle':
       brain.cuddle();
+      sendLocalCuddle();
       break;
     case 'remote-cuddle':
       brain.remotePet();
