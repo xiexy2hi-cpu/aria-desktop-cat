@@ -2,6 +2,8 @@ import { DurableObject } from 'cloudflare:workers';
 
 const INVITE_TTL_MS = 30 * 60 * 1000;
 const MAX_FRAME_BYTES = 2048;
+const FREE_RELAY_LIMIT = 10;
+const PUBLIC_UNLOCK_CODE = 'tietieguaibao';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -71,12 +73,13 @@ export class PairHub extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.ctx = ctx;
+    this.env = env;
   }
 
   async fetch(request) {
     const url = new URL(request.url);
     if (request.method === 'POST' && url.pathname === '/v1/pair/create') {
-      return this.ctx.blockConcurrencyWhile(() => this.createPair());
+      return this.ctx.blockConcurrencyWhile(() => this.createPair(request));
     }
     if (request.method === 'POST' && url.pathname === '/v1/pair/join') {
       return this.ctx.blockConcurrencyWhile(() => this.joinPair(request));
@@ -87,19 +90,31 @@ export class PairHub extends DurableObject {
     if (request.method === 'POST' && url.pathname === '/v1/pair/revoke') {
       return this.ctx.blockConcurrencyWhile(() => this.revokePair(request));
     }
+    if (request.method === 'POST' && url.pathname === '/v1/license/redeem') {
+      return this.ctx.blockConcurrencyWhile(() => this.redeemLicense(request));
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/admin/license-code') {
+      return this.ctx.blockConcurrencyWhile(() => this.createLicenseCode(request));
+    }
     if (request.method === 'GET' && url.pathname === '/v1/ws') return this.openSocket(request, url);
     return json({ error: 'not found' }, 404);
   }
 
-  async createPair() {
+  async createPair(request) {
+    const body = await readJson(request);
+    if (!body || typeof body.installationId !== 'string' || !/^[a-f0-9]{32}$/.test(body.installationId)) {
+      return json({ error: '请更新 Aria 后再创建配对' }, 426);
+    }
     const pairId = randomHex(16);
     const deviceToken = randomToken(32);
     const inviteCode = randomInviteCode();
     const inviteHash = await digest(inviteCode);
     const inviteExpiresAt = Date.now() + INVITE_TTL_MS;
+    const installationHash = await this.installationHash(body?.installationId, deviceToken);
     const record = {
       pairId,
       tokenHashes: [await digest(deviceToken), null],
+      installationHashes: [installationHash, null],
       inviteHash,
       inviteExpiresAt,
       createdAt: Date.now(),
@@ -138,6 +153,9 @@ export class PairHub extends DurableObject {
 
   async joinPair(request) {
     const body = await readJson(request);
+    if (!body || typeof body.installationId !== 'string' || !/^[a-f0-9]{32}$/.test(body.installationId)) {
+      return json({ error: '请更新 Aria 后再加入配对' }, 426);
+    }
     if (!body || typeof body.inviteCode !== 'string' || !/^[A-Za-z0-9_-]{20,40}$/.test(body.inviteCode)) {
       return json({ error: '邀请内容无效' }, 400);
     }
@@ -157,14 +175,18 @@ export class PairHub extends DurableObject {
 
     const deviceToken = randomToken(32);
     record.tokenHashes[1] = await digest(deviceToken);
+    if (!Array.isArray(record.installationHashes)) record.installationHashes = [null, null];
+    record.installationHashes[1] = await this.installationHash(body.installationId, deviceToken);
+    record.entitlementId = await this.ensureEntitlementId(record);
     record.inviteHash = null;
     record.inviteExpiresAt = null;
     await this.ctx.storage.put(key, record);
     await this.ctx.storage.delete(`invite:${inviteHash}`);
+    const entitlement = await this.getEntitlement(record);
     for (const socket of this.ctx.getWebSockets(record.pairId)) {
       const attachment = socket.deserializeAttachment() || {};
       if (attachment.authenticated && attachment.slot === 0) {
-        try { socket.send(JSON.stringify({ type: 'pair-status', pairComplete: true })); } catch {}
+        try { socket.send(JSON.stringify({ type: 'pair-status', pairComplete: true, ...entitlement })); } catch {}
       }
     }
     return json({ pairId: record.pairId, deviceToken, pairComplete: true });
@@ -190,6 +212,112 @@ export class PairHub extends DurableObject {
     }
     await this.ctx.storage.delete(key);
     return json({ ok: true });
+  }
+
+  async installationHash(installationId, deviceToken) {
+    if (typeof installationId === 'string' && /^[a-f0-9]{32}$/.test(installationId)) {
+      return digest(installationId);
+    }
+    // Older clients did not send an installation ID. Keep them usable with a
+    // per-pair identity; updated clients use a stable ID across re-pairing.
+    return digest(`legacy:${deviceToken}`);
+  }
+
+  async ensureEntitlementId(record) {
+    if (!record.tokenHashes?.[1]) return null;
+    if (typeof record.entitlementId === 'string') return record.entitlementId;
+    if (!Array.isArray(record.installationHashes)) record.installationHashes = [null, null];
+    for (let slot = 0; slot < 2; slot += 1) {
+      if (!record.installationHashes[slot]) {
+        record.installationHashes[slot] = await digest(`legacy:${record.tokenHashes[slot]}`);
+      }
+    }
+    const identity = [...record.installationHashes].sort().join(':');
+    record.entitlementId = await digest(`aria-pair:${identity}`);
+    const entitlementKey = `entitlement:${record.entitlementId}`;
+    if (!(await this.ctx.storage.get(entitlementKey))) {
+      await this.ctx.storage.put(entitlementKey, { used: 0, unlocked: false, updatedAt: Date.now() });
+    }
+    return record.entitlementId;
+  }
+
+  async getEntitlement(record) {
+    const entitlementId = await this.ensureEntitlementId(record);
+    if (!entitlementId) return { used: 0, limit: FREE_RELAY_LIMIT, unlocked: false, remaining: FREE_RELAY_LIMIT };
+    const key = `entitlement:${entitlementId}`;
+    let value = await this.ctx.storage.get(key);
+    if (!value) {
+      value = { used: 0, unlocked: false, updatedAt: Date.now() };
+      await this.ctx.storage.put(key, value);
+    }
+    const used = Math.min(FREE_RELAY_LIMIT, Math.max(0, Number(value.used) || 0));
+    const unlocked = value.unlocked === true;
+    return { used, limit: FREE_RELAY_LIMIT, unlocked, remaining: unlocked ? null : Math.max(0, FREE_RELAY_LIMIT - used) };
+  }
+
+  async updateEntitlement(record, value) {
+    const entitlementId = await this.ensureEntitlementId(record);
+    await this.ctx.storage.put(`entitlement:${entitlementId}`, { ...value, updatedAt: Date.now() });
+    const entitlement = await this.getEntitlement(record);
+    const payload = JSON.stringify({ type: 'entitlement', ...entitlement });
+    for (const socket of this.ctx.getWebSockets(record.pairId)) {
+      const attachment = socket.deserializeAttachment() || {};
+      if (attachment.authenticated) {
+        try { socket.send(payload); } catch {}
+      }
+    }
+    return entitlement;
+  }
+
+  async redeemLicense(request) {
+    const body = await readJson(request);
+    if (!body || typeof body.pairId !== 'string' || !/^[a-f0-9]{32}$/.test(body.pairId)
+      || typeof body.deviceToken !== 'string' || typeof body.code !== 'string'
+      || body.code.trim().length < 8 || body.code.trim().length > 128) {
+      return json({ error: '请求无效' }, 400);
+    }
+    const key = `pair:${body.pairId}`;
+    const record = await this.ctx.storage.get(key);
+    const tokenHash = await digest(body.deviceToken);
+    if (!record || !record.tokenHashes?.[1] || !record.tokenHashes.includes(tokenHash)) {
+      return json({ error: '请先完成两台设备的配对' }, 403);
+    }
+    const normalizedCode = body.code.trim().toLowerCase();
+    const entitlement = await this.getEntitlement(record);
+    if (entitlement.unlocked) return json({ entitlement });
+
+    if (normalizedCode === PUBLIC_UNLOCK_CODE) {
+      return json({ entitlement: await this.updateEntitlement(record, {
+        used: entitlement.used,
+        unlocked: true,
+      }) });
+    }
+
+    const licenseHash = await digest(normalizedCode);
+    const licenseKey = `license:${licenseHash}`;
+    const license = await this.ctx.storage.get(licenseKey);
+    if (!license) return json({ error: '验证码无效，请检查后重试' }, 400);
+    if (license.redeemedAt) return json({ error: '此一次性验证码已经使用' }, 409);
+
+    license.redeemedAt = Date.now();
+    license.redeemedBy = record.entitlementId || await this.ensureEntitlementId(record);
+    await this.ctx.storage.put(licenseKey, license);
+    return json({ entitlement: await this.updateEntitlement(record, {
+      used: entitlement.used,
+      unlocked: true,
+    }) });
+  }
+
+  async createLicenseCode(request) {
+    const expectedSecret = String(this.env.ADMIN_CODE_SECRET || '');
+    const authorization = request.headers.get('authorization') || '';
+    if (expectedSecret.length < 32 || authorization !== `Bearer ${expectedSecret}`) {
+      return json({ error: '未授权' }, 401);
+    }
+    const code = `ARIA-${randomHex(16).toUpperCase()}`;
+    const codeHash = await digest(code.toLowerCase());
+    await this.ctx.storage.put(`license:${codeHash}`, { createdAt: Date.now(), redeemedAt: null });
+    return json({ code, oneTime: true }, 201);
   }
 
   async openSocket(request, url) {
@@ -235,6 +363,13 @@ export class PairHub extends DurableObject {
         socket.close(4003, 'invalid device token');
         return;
       }
+      if (!record.tokenHashes[1]) {
+        attachment.pairComplete = false;
+      }
+      if (record.tokenHashes[1]) {
+        await this.ensureEntitlementId(record);
+        await this.ctx.storage.put(`pair:${attachment.pairId}`, record);
+      }
       attachment.authenticated = true;
       attachment.slot = slot;
       attachment.lastSentAt = 0;
@@ -243,6 +378,7 @@ export class PairHub extends DurableObject {
         type: 'ready',
         pairComplete: !!record.tokenHashes[1],
         inviteExpiresAt: record.tokenHashes[1] ? null : (record.inviteExpiresAt || null),
+        ...(await this.getEntitlement(record)),
       }));
       for (const peer of this.ctx.getWebSockets(attachment.pairId)) {
         if (peer === socket) continue;
@@ -256,18 +392,37 @@ export class PairHub extends DurableObject {
     }
 
     if (message.type !== 'cuddle') return;
-    const now = Date.now();
-    if (now - Number(attachment.lastSentAt || 0) < 1000) return;
-    attachment.lastSentAt = now;
-    socket.serializeAttachment(attachment);
-    const event = JSON.stringify({ type: 'cuddle', id: randomHex(12), sentAt: now });
-    for (const peer of this.ctx.getWebSockets(attachment.pairId)) {
-      if (peer === socket) continue;
-      const peerAttachment = peer.deserializeAttachment() || {};
-      if (peerAttachment.authenticated && peerAttachment.slot !== attachment.slot) {
-        try { peer.send(event); } catch {}
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const now = Date.now();
+      if (now - Number(attachment.lastSentAt || 0) < 1000) return;
+      const record = await this.ctx.storage.get(`pair:${attachment.pairId}`);
+      if (!record?.tokenHashes?.[1]) return;
+      const entitlement = await this.getEntitlement(record);
+      const peers = this.ctx.getWebSockets(attachment.pairId).filter((peer) => {
+        if (peer === socket) return false;
+        const peerAttachment = peer.deserializeAttachment() || {};
+        return peerAttachment.authenticated && peerAttachment.slot !== attachment.slot;
+      });
+      if (!peers.length) return;
+      if (!entitlement.unlocked && entitlement.remaining <= 0) {
+        const notice = JSON.stringify({ type: 'trial-exhausted', ...entitlement });
+        try { socket.send(notice); } catch {}
+        for (const peer of peers) { try { peer.send(notice); } catch {} }
+        return;
       }
-    }
+
+      attachment.lastSentAt = now;
+      socket.serializeAttachment(attachment);
+      const event = JSON.stringify({ type: 'cuddle', id: randomHex(12), sentAt: now });
+      let delivered = false;
+      for (const peer of peers) {
+        try { peer.send(event); delivered = true; } catch {}
+      }
+      if (!delivered) return;
+      if (!entitlement.unlocked) {
+        await this.updateEntitlement(record, { used: entitlement.used + 1, unlocked: false });
+      }
+    });
   }
 
   async webSocketClose(socket) {

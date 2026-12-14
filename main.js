@@ -1,7 +1,7 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, Notification, safeStorage, clipboard } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, randomBytes } = require('node:crypto');
 const { autoUpdater } = require('electron-updater');
 
 if (!app.requestSingleInstanceLock()) {
@@ -30,6 +30,8 @@ let cuddleCredential = null;
 let cuddleStatus = 'unpaired';
 let cuddlePeerOnline = false;
 let cuddleError = '';
+let cuddleEntitlement = { used: 0, limit: 10, unlocked: false, remaining: 10 };
+let localInstallationId = null;
 
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
 
@@ -52,6 +54,22 @@ function saveSettings() {
 }
 
 const cuddleCredentialPath = () => path.join(app.getPath('userData'), 'cuddle-credential.bin');
+const installationIdPath = () => path.join(app.getPath('userData'), 'installation-id');
+
+function getInstallationId() {
+  if (localInstallationId) return localInstallationId;
+  try {
+    const value = fs.readFileSync(installationIdPath(), 'utf8').trim();
+    if (/^[a-f0-9]{32}$/.test(value)) {
+      localInstallationId = value;
+      return value;
+    }
+  } catch {}
+  localInstallationId = randomBytes(16).toString('hex');
+  fs.mkdirSync(path.dirname(installationIdPath()), { recursive: true });
+  fs.writeFileSync(installationIdPath(), localInstallationId, { encoding: 'utf8', mode: 0o600 });
+  return localInstallationId;
+}
 
 function formatInviteCode(code) {
   return String(code).match(/.{1,6}/g)?.join(' ') || String(code);
@@ -109,6 +127,7 @@ function clearCuddleCredential() {
   cuddlePeerOnline = false;
   cuddleError = '';
   cuddleStatus = 'unpaired';
+  cuddleEntitlement = { used: 0, limit: 10, unlocked: false, remaining: 10 };
   if (win && !win.isDestroyed()) win.webContents.send('cuddle-relay-disconnect');
   publishCuddleState();
 }
@@ -126,6 +145,10 @@ function cuddleSnapshot() {
     status: cuddleStatus,
     peerOnline: cuddlePeerOnline,
     error: cuddleError,
+    trialUsed: cuddleEntitlement.used,
+    trialLimit: cuddleEntitlement.limit,
+    trialRemaining: cuddleEntitlement.remaining,
+    unlocked: cuddleEntitlement.unlocked,
     relayUrl: cuddleCredential?.relayUrl || settings.cuddleRelayUrl || '',
     inviteText,
     inviteExpiresAt,
@@ -143,6 +166,21 @@ function setCuddleStatus(status, { peerOnline = cuddlePeerOnline, error = '' } =
   cuddleStatus = status;
   cuddlePeerOnline = !!peerOnline;
   cuddleError = String(error || '');
+  publishCuddleState();
+}
+
+function updateCuddleEntitlement(value = {}) {
+  const used = Number(value.used);
+  const limit = Number(value.limit);
+  if (!Number.isSafeInteger(used) || used < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000) return;
+  const unlocked = value.unlocked === true;
+  const remaining = unlocked ? null : Number(value.remaining);
+  cuddleEntitlement = {
+    used: Math.min(used, limit),
+    limit,
+    unlocked,
+    remaining: unlocked ? null : (Number.isSafeInteger(remaining) ? Math.max(0, remaining) : Math.max(0, limit - used)),
+  };
   publishCuddleState();
 }
 
@@ -590,7 +628,13 @@ ipcMain.on('cuddle-relay-state', (event, value = {}) => {
   if (typeof value.pairComplete === 'boolean') {
     updateCuddlePairState(value.pairComplete, value.inviteExpiresAt);
   }
+  if (Number.isSafeInteger(value.used) && Number.isSafeInteger(value.limit)) updateCuddleEntitlement(value);
   setCuddleStatus(value.status, { peerOnline: value.peerOnline, error: value.error });
+});
+
+ipcMain.on('cuddle-relay-entitlement', (event, value = {}) => {
+  if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
+  updateCuddleEntitlement(value);
 });
 
 ipcMain.on('cuddle-relay-revoked', (event) => {
@@ -646,7 +690,9 @@ ipcMain.handle('cuddle-create-invite', async (event, rawUrl) => {
     }
 
     const newRelayUrl = relayUrl(rawUrl);
-    const result = validatePairCredentials(await relayPost(newRelayUrl, '/v1/pair/create', {}), true);
+    const result = validatePairCredentials(await relayPost(newRelayUrl, '/v1/pair/create', {
+      installationId: getInstallationId(),
+    }), true);
     saveCuddleCredential({
       relayUrl: newRelayUrl,
       pairId: result.pairId,
@@ -674,7 +720,10 @@ ipcMain.handle('cuddle-join-invite', async (event, rawInvite) => {
   const { rawUrl, inviteCode } = parseCuddleInvite(rawInvite, settings.cuddleRelayUrl);
   const baseUrl = relayUrl(rawUrl);
   try {
-    const result = validatePairCredentials(await relayPost(baseUrl, '/v1/pair/join', { inviteCode }));
+    const result = validatePairCredentials(await relayPost(baseUrl, '/v1/pair/join', {
+      inviteCode,
+      installationId: getInstallationId(),
+    }));
     saveCuddleCredential({ relayUrl: baseUrl, pairId: result.pairId, deviceToken: result.deviceToken, pairComplete: true });
     setCuddleStatus('connecting');
     sendCuddleRelayConfig();
@@ -698,6 +747,20 @@ ipcMain.handle('cuddle-unlink', async (event) => {
   }
   clearCuddleCredential();
   saveSettings();
+  return cuddleSnapshot();
+});
+
+ipcMain.handle('cuddle-redeem-code', async (event, rawCode) => {
+  if (!isSettingsSender(event)) throw new Error('只能从设置窗口兑换验证码');
+  if (!cuddleCredential || cuddleCredential.pairComplete !== true) throw new Error('请先完成两台设备的配对');
+  const code = String(rawCode || '').trim();
+  if (code.length < 8 || code.length > 128) throw new Error('请输入有效的验证码');
+  const result = await relayPost(cuddleCredential.relayUrl, '/v1/license/redeem', {
+    pairId: cuddleCredential.pairId,
+    deviceToken: cuddleCredential.deviceToken,
+    code,
+  });
+  updateCuddleEntitlement(result.entitlement || {});
   return cuddleSnapshot();
 });
 

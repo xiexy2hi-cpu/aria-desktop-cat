@@ -1,6 +1,6 @@
 {
   "name": "desktop-cat",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "Aria小猫咪 - 圆润卡通风格的 Windows 桌面宠物",
   "main": "main.js",
@@ -15,6 +15,7 @@
   "build": {
     "appId": "com.aria.desktopcat",
     "productName": "Aria",
+    "electronDist": "node_modules/electron/dist",
     "copyright": "Copyright © 2026 Aria 小猫咪项目作者",
     "directories": { "output": "dist" },
     "files": [
@@ -22,6 +23,8 @@
       "preload.js",
       "renderer/**/*",
       "assets/**/*",
+      "LICENSE",
+      "FREE-BETA-LICENSE.md",
       "package.json"
     ],
     "asar": true,

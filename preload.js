@@ -14,6 +14,12 @@ function reportRelayState(status, peerOnline = relayPeerOnline, error = '', pair
     value.pairComplete = pairInfo.pairComplete;
     value.inviteExpiresAt = Number.isSafeInteger(pairInfo.inviteExpiresAt) ? pairInfo.inviteExpiresAt : null;
   }
+  if (pairInfo && Number.isSafeInteger(pairInfo.used) && Number.isSafeInteger(pairInfo.limit)) {
+    value.used = pairInfo.used;
+    value.limit = pairInfo.limit;
+    value.unlocked = pairInfo.unlocked === true;
+    value.remaining = pairInfo.remaining;
+  }
   ipcRenderer.send('cuddle-relay-state', value);
 }
 
@@ -79,6 +85,8 @@ function openRelay() {
         id: message.id,
         sentAt: Number(message.sentAt),
       });
+    } else if (message.type === 'entitlement' || message.type === 'trial-exhausted') {
+      ipcRenderer.send('cuddle-relay-entitlement', message);
     } else if (message.type === 'revoked') {
       ipcRenderer.send('cuddle-relay-revoked');
       stopRelay();
@@ -124,6 +132,7 @@ contextBridge.exposeInMainWorld('pet', {
   createCuddleInvite: (url) => ipcRenderer.invoke('cuddle-create-invite', url),
   joinCuddleInvite: (invite) => ipcRenderer.invoke('cuddle-join-invite', invite),
   unlinkCuddle: () => ipcRenderer.invoke('cuddle-unlink'),
+  redeemCuddleCode: (code) => ipcRenderer.invoke('cuddle-redeem-code', code),
   copyText: (value) => ipcRenderer.invoke('copy-text', value),
   sendCuddle: () => ipcRenderer.send('send-cuddle'),
   onCommand: (cb) => ipcRenderer.on('cmd', (_e, payload) => cb(payload)),

@@ -91,6 +91,13 @@
   .relay-line, .relay-actions { display: flex; align-items: center; gap: 8px; }
   .relay-line input { min-width: 0; flex: 1; }
   .relay-status { min-height: 20px; margin-top: 8px; color: var(--dim); font-size: 12px; }
+  .license-line { display: flex; align-items: center; gap: 8px; }
+  .license-line input {
+    min-width: 0; flex: 1; border: 1px solid var(--line); border-radius: 8px;
+    background: #151b26; color: var(--text); padding: 8px 10px;
+    font: 12px/1.45 "Segoe UI", sans-serif; user-select: text;
+  }
+  .license-status { margin-top: 8px; color: var(--dim); font-size: 12px; }
 
   footer { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
   footer .tip { color: var(--dim); font-size: 12px; }
@@ -151,6 +158,12 @@
         <button class="btn" id="unlinkCuddle">解除配对</button>
       </div>
       <div class="relay-status" id="cuddleStatus" aria-live="polite"></div>
+      <label for="licenseCode">免费体验与永久解锁</label>
+      <div class="license-line">
+        <input id="licenseCode" type="text" autocomplete="off" spellcheck="false" placeholder="输入永久解锁码" />
+        <button class="btn accent" id="redeemCode">兑换</button>
+      </div>
+      <div class="license-status" id="licenseStatus" aria-live="polite"></div>
     </div>
   </section>
 
@@ -272,6 +285,21 @@
       relayMessage = '已配对；联网后会自动重连。';
     }
     $('#cuddleStatus').textContent = relayMessage;
+    const fullyPaired = relay.paired && !invitePending;
+    $('#licenseCode').disabled = !fullyPaired || relay.unlocked === true;
+    $('#redeemCode').disabled = !fullyPaired || relay.unlocked === true;
+    if (!fullyPaired) {
+      $('#licenseStatus').textContent = '完成配对后，两台设备共享 10 次免费贴贴互通。';
+    } else if (relay.unlocked) {
+      $('#licenseStatus').textContent = '本配对已永久解锁，两台设备均可继续互通。';
+    } else {
+      const used = Number.isSafeInteger(relay.trialUsed) ? relay.trialUsed : 0;
+      const limit = Number.isSafeInteger(relay.trialLimit) ? relay.trialLimit : 10;
+      const remaining = Number.isSafeInteger(relay.trialRemaining) ? relay.trialRemaining : Math.max(0, limit - used);
+      $('#licenseStatus').textContent = remaining > 0
+        ? `本配对已互通 ${used}/${limit} 次，剩余 ${remaining} 次；输入永久解锁码后不再限次。`
+        : `本配对的 ${limit} 次免费互通已用完；兑换永久解锁码后即可继续。`;
+    }
     $('#updVersion').textContent = 'v' + state.version;
     const u = state.update || { status: state.packaged ? 'idle' : 'dev' };
     const map = {
@@ -359,6 +387,18 @@
     } catch (error) {
       $('#cuddleStatus').textContent = error.message || '解除配对失败；请联网后重试';
       $('#unlinkCuddle').disabled = false;
+    }
+  });
+  $('#redeemCode').addEventListener('click', async () => {
+    $('#redeemCode').disabled = true;
+    $('#licenseStatus').textContent = '正在验证并兑换…';
+    try {
+      state.relay = await window.pet.redeemCuddleCode($('#licenseCode').value);
+      $('#licenseCode').value = '';
+      render();
+    } catch (error) {
+      $('#licenseStatus').textContent = error.message || '兑换失败，请检查验证码和网络';
+      $('#redeemCode').disabled = false;
     }
   });
 
