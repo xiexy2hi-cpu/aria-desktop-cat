@@ -654,6 +654,7 @@ ipcMain.on('cuddle-relay-event', (event, value = {}) => {
 ipcMain.on('send-cuddle', (event) => {
   if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
   if (!settings.syncCuddles || !cuddleCredential || cuddleCredential.pairComplete !== true || cuddleStatus !== 'connected') return;
+  if (!cuddleEntitlement.unlocked && cuddleEntitlement.remaining <= 0) return;
   win.webContents.send('cuddle-relay-send', { type: 'cuddle', id: randomUUID() });
 });
 
