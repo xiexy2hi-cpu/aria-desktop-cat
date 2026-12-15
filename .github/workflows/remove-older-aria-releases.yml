@@ -1,0 +1,30 @@
+name: Remove superseded Aria releases
+on:
+  push:
+    branches: [release/aria-v0.3.0]
+    paths: [.github/workflows/remove-older-aria-releases.yml]
+permissions:
+  contents: write
+jobs:
+  remove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Remove approved old release IDs only
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/xiexy2hi-cpu/aria-desktop-cat"
+          gh api "$repo/releases/latest" | jq -e '.tag_name == "v0.3.0" and .id == 482559032 and (.assets | any(.name=="Aria-DesktopCat-0.3.0-Setup.exe" and .state=="uploaded"))'
+          snapshot="$(gh api "$repo/releases?per_page=100")"
+          for target in 473669706:v0.2.1 473503416:v0.2.0 472325518:v0.1.0; do
+            id="${target%%:*}"; tag="${target#*:}"
+            if jq -e --argjson id "$id" 'any(.[]; .id == $id)' <<< "$snapshot" >/dev/null; then
+              jq -e --argjson id "$id" --arg tag "$tag" 'any(.[]; .id == $id and .tag_name == $tag)' <<< "$snapshot" >/dev/null
+              gh api --method DELETE "$repo/releases/$id"
+              echo "Deleted release $tag"
+            fi
+          done
+          gh api "$repo/releases?per_page=100" | jq -e 'length == 1 and .[0].tag_name == "v0.3.0"'
