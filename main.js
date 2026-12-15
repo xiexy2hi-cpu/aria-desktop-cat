@@ -678,10 +678,11 @@ ipcMain.handle('cuddle-create-invite', async (event, rawUrl) => {
   try {
     if (cuddleCredential) {
       try {
-        const result = validatePairCredentials(await relayPost(baseUrl, '/v1/pair/refresh', {
-          pairId: cuddleCredential.pairId,
-          deviceToken: cuddleCredential.deviceToken,
-        }), true);
+        const { pairId, deviceToken } = cuddleCredential;
+        const refreshed = await relayPost(baseUrl, '/v1/pair/refresh', { pairId, deviceToken });
+        // 刷新只换邀请码；中继不会再次返回已保存在本机的设备凭据。
+        if (refreshed?.pairId !== pairId) throw new Error('中继服务返回的配对编号不匹配');
+        const result = validatePairCredentials({ ...refreshed, deviceToken }, true);
         saveCuddleCredential({
           ...cuddleCredential,
           inviteCode: result.inviteCode,

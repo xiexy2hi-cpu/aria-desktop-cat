@@ -65,3 +65,43 @@ test('the renderer receives and animates a remote cuddle even if reading appeara
   assert.equal(picks, 1);
   assert.equal(warnings.length, 1);
 });
+
+test('refreshing a pending invite replaces the shown code without requiring a device token in the response', async () => {
+  const handlers = new Map();
+  const settingsWindow = {};
+  const pairId = 'a'.repeat(32);
+  const deviceToken = 'b'.repeat(43);
+  const relayUrl = 'https://test.workers.dev';
+  const inviteExpiresAt = Date.now() + 1_800_000;
+  let refreshed = { pairId, inviteCode: '123456ABCDEFGHJKMNPQRSTVW0', inviteExpiresAt, pairComplete: false };
+  const context = vm.createContext({
+    require(name) {
+      if (name === 'electron') return {
+        app: { requestSingleInstanceLock: () => true, whenReady: () => ({ then() {} }), on() {} },
+        ipcMain: { on() {}, handle(name, fn) { handlers.set(name, fn); } },
+        safeStorage: { isEncryptionAvailable: () => true },
+      };
+      if (name === 'electron-updater') return { autoUpdater: {} };
+      return require(name);
+    },
+    console, settingsWindow, AbortSignal,
+    initial: { pairId, deviceToken, relayUrl, inviteCode: '0'.repeat(26), inviteExpiresAt, pairComplete: false },
+    fetch: async (url, request) => {
+      assert.equal(url, relayUrl + '/v1/pair/refresh');
+      assert.deepEqual(JSON.parse(request.body), { pairId, deviceToken });
+      return { ok: true, json: async () => refreshed };
+    },
+  });
+  vm.runInContext(mainSource, context, { filename: 'main.js' });
+  vm.runInContext('settingsWin = { isDestroyed: () => false, webContents: settingsWindow }; cuddleCredential = initial; saveCuddleCredential = (next) => { cuddleCredential = next; }; publishCuddleState = () => {};', context);
+  const refresh = handlers.get('cuddle-create-invite');
+  const event = { sender: settingsWindow };
+  const result = await refresh(event, relayUrl);
+  assert.equal(result.inviteText.split('\n').at(-1).replace(/\s/g, ''), refreshed.inviteCode);
+  assert.equal(result.relay.inviteExpiresAt, inviteExpiresAt);
+  assert.equal(vm.runInContext('cuddleCredential.deviceToken', context), deviceToken);
+
+  refreshed = { ...refreshed, pairId: 'c'.repeat(32), inviteCode: '1'.repeat(26) };
+  await assert.rejects(refresh(event, relayUrl), /配对编号不匹配/);
+  assert.equal(vm.runInContext('cuddleCredential.pairId', context), pairId);
+});
