@@ -14,6 +14,12 @@ let tray = null;
 let quitting = false;
 let interactiveNow = false;
 
+const ARIA_ICON = path.join(__dirname, 'assets', 'aria-avatar.png');
+const LOGIN_LAUNCH_ARGS = ['--aria-background'];
+function isBackgroundLaunch(args) {
+  return args.includes(LOGIN_LAUNCH_ARGS[0]) || args.includes('--updated') || args.includes('--aria-pair-test');
+}
+
 const DEFAULT_CUDDLE_RELAY_URL = 'https://aria-cuddle-relay.xiexy2hi.workers.dev';
 
 const settings = {
@@ -273,7 +279,7 @@ function applyLoginItem(on) {
     app.setLoginItemSettings({
       openAtLogin: !!on,
       path: process.execPath,
-      args: [],
+      args: LOGIN_LAUNCH_ARGS,
     });
   } catch (err) {
     console.error('[login-item] 设置失败', err);
@@ -283,7 +289,7 @@ function applyLoginItem(on) {
 function loginItemEnabled() {
   if (!app.isPackaged) return settings.openAtLogin;
   try {
-    return app.getLoginItemSettings().openAtLogin;
+    return app.getLoginItemSettings({ path: process.execPath, args: LOGIN_LAUNCH_ARGS }).openAtLogin;
   } catch {
     return settings.openAtLogin;
   }
@@ -466,12 +472,11 @@ function buildTray() {
     tray.destroy();
     tray = null;
   }
-  const iconPath = path.join(__dirname, 'assets', 'icon.png');
-  let icon = nativeImage.createFromPath(iconPath);
+  let icon = nativeImage.createFromPath(ARIA_ICON);
   if (icon.isEmpty()) icon = nativeImage.createEmpty();
 
   tray = new Tray(icon);
-  tray.setToolTip('Aria小猫咪');
+  tray.setToolTip('Aria小猫咪 · 双击打开设置');
 
   const menu = Menu.buildFromTemplate([
     { label: '显示 / 隐藏', click: toggleVisible },
@@ -537,8 +542,7 @@ function buildTray() {
   ]);
 
   tray.setContextMenu(menu);
-  tray.on('click', toggleVisible);
-  tray.on('double-click', toggleVisible);
+  tray.on('double-click', openSettings);
 }
 
 function setScale(v) {
@@ -553,8 +557,7 @@ let settingsWin = null;
 
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) {
-    settingsWin.show();
-    settingsWin.focus();
+    if (settingsWin.isVisible()) settingsWin.focus();
     return;
   }
 
@@ -566,6 +569,7 @@ function openSettings() {
     maximizable: false,
     fullscreenable: false,
     title: 'Aria小猫咪 · 设置',
+    icon: ARIA_ICON,
     backgroundColor: '#151922',
     autoHideMenuBar: true,
     show: false,
@@ -846,10 +850,8 @@ ipcMain.on('quit', () => {
   app.quit();
 });
 
-app.on('second-instance', () => {
-  if (win) {
-    win.showInactive();
-  }
+app.on('second-instance', (_event, args) => {
+  if (app.isReady() && !isBackgroundLaunch(args)) openSettings();
 });
 
 app.whenReady().then(() => {
@@ -871,9 +873,9 @@ app.whenReady().then(() => {
 
   setupUpdater();
 
-  // 开发调试：直接弹出设置窗口
-  if (process.env.ARIA_DEBUG_SETTINGS) {
-    setTimeout(() => openSettings(), 1200);
+  // 双击桌面或开始菜单快捷方式会打开设置；开机自启和更新重启不打扰。
+  if (process.env.ARIA_DEBUG_SETTINGS || (app.isPackaged && !isBackgroundLaunch(process.argv))) {
+    openSettings();
   }
 });
 

@@ -1,6 +1,6 @@
 {
   "name": "desktop-cat",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Aria小猫咪 - 圆润卡通风格的 Windows 桌面宠物",
   "main": "main.js",
@@ -31,7 +31,7 @@
     "asarUnpack": ["assets/**"],
     "win": {
       "target": [{ "target": "nsis", "arch": ["x64"] }],
-      "icon": "assets/icon.png",
+      "icon": "assets/aria-avatar.png",
       "artifactName": "Aria-DesktopCat-${version}-Setup.${ext}"
     },
     "nsis": {

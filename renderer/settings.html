@@ -25,7 +25,7 @@
   }
   header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 18px; }
   header h1 { margin: 0; font-size: 20px; letter-spacing: .3px; }
-  header .ver { color: var(--dim); font-size: 12px; }
+  header .ver { color: var(--text); font-size: 12px; padding: 2px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; user-select: text; }
 
   .card {
     background: var(--card);
@@ -112,7 +112,7 @@
 <body>
   <header>
     <h1>Aria小猫咪</h1>
-    <span class="ver" id="ver">v-</span>
+    <span class="ver" id="ver">当前版本：加载中…</span>
   </header>
 
   <section class="card">
@@ -128,7 +128,7 @@
     <div class="row">
       <div>
         <div class="label">桌面猫</div>
-        <div class="hint">隐藏后可在托盘图标上点一下唤回</div>
+        <div class="hint">隐藏后可用右键托盘菜单或此处的「显示」唤回</div>
       </div>
       <div class="right">
         <button class="btn" id="show">显示</button>
@@ -233,7 +233,7 @@
     </div>
     <div class="row">
       <div>
-        <div class="label">版本 <span id="updVersion">-</span></div>
+        <div class="label">更新状态</div>
         <div class="hint" id="updStatus">-</div>
       </div>
       <div class="right">
@@ -280,7 +280,7 @@
     $('#openAtLogin').checked = !!state.openAtLogin;
     $('#mute').checked = !!state.mute;
     $('#tonight').checked = !!state.tonightAwake;
-    $('#ver').textContent = 'v' + state.version + (state.packaged ? '' : ' · 开发模式');
+    $('#ver').textContent = '当前版本：v' + state.version + (state.packaged ? '' : ' · 开发模式');
     $('#loginHint').textContent = state.packaged
       ? '登录 Windows 时自动出现'
       : '开发模式下只保存设置，安装版才会写入开机启动';
@@ -343,7 +343,6 @@
         ? `本配对已互通 ${used}/${limit} 次，剩余 ${remaining} 次；输入永久解锁码后不再限次。`
         : `本配对的 ${limit} 次免费互通已用完；兑换永久解锁码后即可继续。`;
     }
-    $('#updVersion').textContent = 'v' + state.version;
     const u = state.update || { status: state.packaged ? 'idle' : 'dev' };
     const map = {
       dev: '开发模式下不检查更新',

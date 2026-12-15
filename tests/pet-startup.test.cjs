@@ -26,7 +26,7 @@ test('pet window can read only scale and mute; full settings remain restricted',
       if (name === 'electron-updater') return { autoUpdater: {} };
       return require(name);
     },
-    console, pet, settingsWindow,
+    console, __dirname: root, pet, settingsWindow,
   });
   vm.runInContext(mainSource, context, { filename: 'main.js' });
   vm.runInContext('win = { isDestroyed: () => false, webContents: pet }; settingsWin = { isDestroyed: () => false, webContents: settingsWindow }; settings.scale = 1.25; settings.mute = true;', context);
@@ -84,7 +84,7 @@ test('refreshing a pending invite replaces the shown code without requiring a de
       if (name === 'electron-updater') return { autoUpdater: {} };
       return require(name);
     },
-    console, settingsWindow, AbortSignal,
+    console, __dirname: root, settingsWindow, AbortSignal,
     initial: { pairId, deviceToken, relayUrl, inviteCode: '0'.repeat(26), inviteExpiresAt, pairComplete: false },
     fetch: async (url, request) => {
       assert.equal(url, relayUrl + '/v1/pair/refresh');
@@ -159,4 +159,68 @@ test('the pet renderer can connect only to the official encrypted pairing relay'
   const index = readFileSync(join(root, 'renderer', 'index.html'), 'utf8');
   assert.equal(index.match(/\bconnect-src\s+([^;"]+)/)?.[1]?.trim(),
     'wss://aria-cuddle-relay.xiexy2hi.workers.dev');
+});
+
+test('Windows tray double-click opens settings without toggling the cat', () => {
+  const { EventEmitter } = require('node:events');
+  class Tray extends EventEmitter { setToolTip() {} setContextMenu(items) { this.items = items; } }
+  const app = new EventEmitter();
+  Object.assign(app, {
+    requestSingleInstanceLock: () => true,
+    whenReady: () => ({ then() {} }),
+    isReady: () => true,
+  });
+  const ctx = vm.createContext({
+    console, __dirname: root,
+    require(name) {
+      if (name === 'electron') return {
+        app, Tray, Menu: { buildFromTemplate: (items) => items },
+        ipcMain: { on() {}, handle() {} },
+        nativeImage: { createFromPath: () => ({ isEmpty: () => false }) },
+      };
+      if (name === 'electron-updater') return { autoUpdater: {} };
+      return require(name);
+    },
+  });
+  vm.runInContext(mainSource, ctx);
+  const tray = vm.runInContext(
+    'let opened = 0; let toggled = 0; openSettings = () => opened++; toggleVisible = () => toggled++; buildTray(); tray;', ctx);
+  tray.emit('click');
+  tray.emit('double-click');
+  assert.equal(vm.runInContext('opened', ctx), 1);
+  assert.equal(vm.runInContext('toggled', ctx), 0);
+  tray.items.find((item) => item.label === '显示 / 隐藏').click();
+  assert.equal(vm.runInContext('toggled', ctx), 1);
+  app.emit('second-instance', {}, ['Aria.exe', '--aria-background']);
+  app.emit('second-instance', {}, ['Aria.exe', '--updated']);
+  app.emit('second-instance', {}, ['Aria.exe', '--aria-pair-test']);
+  assert.equal(vm.runInContext('opened', ctx), 1);
+  app.emit('second-instance', {}, ['Aria.exe']);
+  assert.equal(vm.runInContext('opened', ctx), 2);
+});
+
+test('the settings header identifies the installed build, and version metadata agrees', () => {
+  const html = readFileSync(join(root, 'renderer', 'settings.html'), 'utf8');
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
+  assert.equal(pkg.version, '0.3.1');
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[''].version, pkg.version);
+  assert.match(html, /<header>[\s\S]*?id="ver">当前版本：加载中…<\/span>[\s\S]*?<\/header>/);
+  const code = html.split('\n').find((line) => line.includes("$('#ver').textContent"));
+  const el = {};
+  vm.runInNewContext(code, { $: () => el, state: { version: pkg.version, packaged: true } });
+  assert.equal(el.textContent, '当前版本：v0.3.1');
+});
+
+test('Windows packaging and the tray use the same transparent Aria avatar', () => {
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  assert.equal(pkg.build.win.icon, 'assets/aria-avatar.png');
+  assert.match(mainSource, /'assets', 'aria-avatar\.png'/);
+  assert.match(mainSource, /nativeImage\.createFromPath\(ARIA_ICON\)/);
+  const png = readFileSync(join(root, pkg.build.win.icon));
+  assert.equal(png.subarray(1, 4).toString(), 'PNG');
+  assert.equal(png.readUInt32BE(16), 256);
+  assert.equal(png.readUInt32BE(20), 256);
+  assert.equal(png[25], 6); // RGBA
 });

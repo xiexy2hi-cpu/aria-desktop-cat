@@ -1,0 +1,72 @@
+name: Validate Aria 0.3.1 UX candidate
+on:
+  push:
+    branches: [test/aria-0.3.1-settings-icon]
+permissions:
+  contents: read
+concurrency:
+  group: aria-windows-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: node --test tests/pet-startup.test.cjs
+      - run: npm ci
+      - run: npm run dist -- --publish never
+      - name: Verify the Windows installer and update files
+        shell: pwsh
+        run: |
+          $manifest = Get-Content package.json -Raw | ConvertFrom-Json
+          $version = $manifest.version
+          if ($version -notmatch '^\d+\.\d+\.\d+([.+-][0-9A-Za-z.-]+)?$') { throw "Invalid package version: $version" }
+          $name = "Aria-DesktopCat-$version-Setup.exe"
+          $installer = Get-Item "dist/$name" -ErrorAction Stop
+          $blockmap = Get-Item "dist/$name.blockmap" -ErrorAction Stop
+          $metadata = Get-Content 'dist/latest.yml' -Raw -ErrorAction Stop
+          $hash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash $installer -Algorithm SHA512).Hash))
+          $versionPattern = '(?m)^version:\s*' + [regex]::Escape($version) + '\s*$'
+          if ($installer.Length -lt 50000000 -or $blockmap.Length -eq 0 -or $metadata -notmatch $versionPattern -or -not $metadata.Contains($name) -or -not $metadata.Contains($hash)) {
+            throw 'Incomplete artifact or update manifest mismatch'
+          }
+          "ARIA_VERSION=$version" >> $env:GITHUB_ENV
+          "ARIA_INSTALLER=$($installer.FullName)" >> $env:GITHUB_ENV
+      - name: Smoke-test Windows installation and a separate test instance
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'AriaInstall'
+          $setup = Start-Process -FilePath $env:ARIA_INSTALLER -ArgumentList '/S', "/D=$install" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Setup exited with code $($setup.ExitCode)" }
+          $app = Get-Item (Join-Path $install 'Aria.exe') -ErrorAction Stop
+          $expectedVersion = '^' + [regex]::Escape($env:ARIA_VERSION) + '(?:$|[.+-])'
+          if ($app.VersionInfo.ProductVersion -notmatch $expectedVersion) { throw 'Installed version does not match package.json' }
+          $process = Start-Process -FilePath $app.FullName -PassThru
+          $secondary = $null
+          try {
+            Start-Sleep -Seconds 5
+            if ($process.HasExited) { throw "Aria exited during startup: $($process.ExitCode)" }
+            $deadline = (Get-Date).AddSeconds(20)
+            do {
+              $process.Refresh()
+              if ($process.MainWindowTitle -like '*设置*') { break }
+              Start-Sleep -Milliseconds 400
+            } while ((Get-Date) -lt $deadline)
+            if ($process.MainWindowTitle -notlike '*设置*') { throw 'Manual launch did not open the settings window' }
+            Write-Host "Manual launch opened settings: $($process.MainWindowTitle)"
+            $profile = Join-Path $env:RUNNER_TEMP 'AriaPairTestB'
+            $secondary = Start-Process -FilePath $app.FullName -ArgumentList ('--user-data-dir="{0}"' -f $profile) -PassThru
+            Start-Sleep -Seconds 8
+            if ($secondary.HasExited) { throw "The second Aria instance did not stay open: $($secondary.ExitCode)" }
+            if ($process.HasExited -or -not (Test-Path $profile -PathType Container)) { throw 'Independent test profile did not start' }
+          } finally {
+            if ($null -ne $secondary -and -not $secondary.HasExited) { Stop-Process -Id $secondary.Id -Force }
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
