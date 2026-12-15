@@ -45,7 +45,7 @@ jobs:
           }
           "ARIA_VERSION=$version" >> $env:GITHUB_ENV
           "ARIA_INSTALLER=$($installer.FullName)" >> $env:GITHUB_ENV
-      - name: Smoke-test a fresh Windows installation and launch
+      - name: Smoke-test Windows installation and a separate test instance
         shell: pwsh
         run: |
           $install = Join-Path $env:RUNNER_TEMP 'AriaInstall'
@@ -55,10 +55,17 @@ jobs:
           $expectedVersion = '^' + [regex]::Escape($env:ARIA_VERSION) + '(?:$|[.+-])'
           if ($app.VersionInfo.ProductVersion -notmatch $expectedVersion) { throw 'Installed version does not match package.json' }
           $process = Start-Process -FilePath $app.FullName -PassThru
+          $secondary = $null
           try {
-            Start-Sleep -Seconds 8
+            Start-Sleep -Seconds 5
             if ($process.HasExited) { throw "Aria exited during startup: $($process.ExitCode)" }
+            $profile = Join-Path $env:RUNNER_TEMP 'AriaPairTestB'
+            $secondary = Start-Process -FilePath $app.FullName -ArgumentList ('--user-data-dir="{0}"' -f $profile) -PassThru
+            Start-Sleep -Seconds 8
+            if ($secondary.HasExited) { throw "The second Aria instance did not stay open: $($secondary.ExitCode)" }
+            if ($process.HasExited -or -not (Test-Path $profile -PathType Container)) { throw 'Independent test profile did not start' }
           } finally {
+            if ($null -ne $secondary -and -not $secondary.HasExited) { Stop-Process -Id $secondary.Id -Force }
             if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
           }
       - uses: actions/upload-artifact@v4
