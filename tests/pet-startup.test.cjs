@@ -131,3 +131,26 @@ test('pairing status sits directly under the invitation and copying leaves that 
   assert.equal(nodes['#cuddleStatus'].textContent, '等待对方加入');
   assert.match(nodes['#inviteCopyStatus'].textContent, /已完整复制/);
 });
+
+test('the paired device list distinguishes peer offline from unknown while disconnected', () => {
+  const settings = readFileSync(join(root, 'renderer', 'settings.html'), 'utf8');
+  const start = settings.indexOf('  function renderPairRoster(');
+  const end = settings.indexOf('  function render()', start);
+  const nodes = { '#pairRoster': {}, '#pairLocalStatus': { dataset: {} }, '#pairPeerStatus': { dataset: {} } };
+  const render = vm.runInNewContext(settings.slice(start, end) + '\nrenderPairRoster', { $: (selector) => nodes[selector] });
+  const check = (status, peerOnline, sync, localLabel, peerLabel) => {
+    render({ pairState: 'paired', status, peerOnline }, sync);
+    assert.equal(nodes['#pairRoster'].hidden, false);
+    assert.equal(nodes['#pairLocalStatus'].textContent, localLabel);
+    assert.equal(nodes['#pairPeerStatus'].textContent, peerLabel);
+  };
+  render({ pairState: 'pending' }, true);
+  assert.equal(nodes['#pairRoster'].hidden, true);
+  check('connected', true, true, '在线', '在线');
+  check('connected', false, true, '在线', '离线');
+  check('connecting', false, true, '连接中', '暂无法确认');
+  check('connected', true, false, '同步已暂停', '暂无法确认');
+  check('error', true, true, '连接异常', '暂无法确认');
+  render({ pairState: 'unpaired' }, true);
+  assert.equal(nodes['#pairRoster'].hidden, true);
+});

@@ -91,6 +91,12 @@
   .relay-line, .relay-actions { display: flex; align-items: center; gap: 8px; }
   .relay-line input { min-width: 0; flex: 1; }
   .relay-status { min-height: 20px; margin: 4px 0 8px; color: var(--dim); font-size: 12px; }
+  .pair-roster { margin: 6px 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+  .pair-roster h3 { font-size: 13px; margin: 0 0 6px; }
+  .pair-roster ul { list-style: none; padding: 0; margin: 0; }
+  .pair-roster li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+  .pair-roster li span:last-child { color: var(--dim); }
+  .pair-roster li span[data-online="true"] { color: #8de6b4; }
   .license-line { display: flex; align-items: center; gap: 8px; }
   .license-line input {
     min-width: 0; flex: 1; border: 1px solid var(--line); border-radius: 8px;
@@ -151,6 +157,13 @@
       <div class="hint" id="inviteCopyHint">请完整复制下方邀请（含标题、中继地址和配对码），无需删除任何文字。邀请 30 分钟内有效。</div>
       <textarea id="inviteOut" rows="3" readonly aria-describedby="inviteCopyHint" placeholder="生成后，完整邀请会显示在这里"></textarea>
       <div class="relay-status" id="cuddleStatus" aria-live="polite"></div>
+      <section class="pair-roster" id="pairRoster" aria-labelledby="pairRosterTitle" hidden>
+        <h3 id="pairRosterTitle">配对清单</h3>
+        <ul aria-live="polite">
+          <li><span>本机</span><span id="pairLocalStatus"></span></li>
+          <li><span>对方设备</span><span id="pairPeerStatus"></span></li>
+        </ul>
+      </section>
       <div class="relay-actions">
         <button class="btn" id="copyInvite">复制完整邀请</button>
         <span class="hint" id="inviteCopyStatus" aria-live="polite"></span>
@@ -239,6 +252,27 @@
   const $ = (s) => document.querySelector(s);
   let state = {};
 
+  function renderPairRoster(relay, syncEnabled) {
+    const roster = $('#pairRoster');
+    roster.hidden = relay.pairState !== 'paired';
+    if (roster.hidden) return;
+    const localOnline = syncEnabled && relay.status === 'connected';
+    const peerOnline = localOnline && relay.peerOnline === true;
+    const localLabel = !syncEnabled ? '同步已暂停'
+      : localOnline ? '在线'
+      : relay.status === 'connecting' ? '连接中'
+      : relay.status === 'error' ? '连接异常' : '离线';
+    const peerLabel = localOnline ? (peerOnline ? '在线' : '离线') : '暂无法确认';
+    for (const [selector, label, online] of [
+      ['#pairLocalStatus', localLabel, localOnline],
+      ['#pairPeerStatus', peerLabel, peerOnline],
+    ]) {
+      const item = $(selector);
+      if (item.textContent !== label) item.textContent = label;
+      item.dataset.online = String(online);
+    }
+  }
+
   function render() {
     document.querySelectorAll('[data-scale]').forEach((b) => {
       b.classList.toggle('on', Number(b.dataset.scale) === Number(state.scale));
@@ -293,6 +327,7 @@
       relayMessage = '已配对；联网后会自动重连。';
     }
     $('#cuddleStatus').textContent = relayMessage;
+    renderPairRoster(relay, state.syncCuddles !== false);
     const fullyPaired = relay.paired && !invitePending;
     $('#licenseCode').disabled = !fullyPaired || relay.unlocked === true;
     $('#redeemCode').disabled = !fullyPaired || relay.unlocked === true;
