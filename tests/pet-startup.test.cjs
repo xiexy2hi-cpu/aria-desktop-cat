@@ -154,3 +154,9 @@ test('the paired device list distinguishes peer offline from unknown while disco
   render({ pairState: 'unpaired' }, true);
   assert.equal(nodes['#pairRoster'].hidden, true);
 });
+
+test('the pet renderer can connect only to the official encrypted pairing relay', () => {
+  const index = readFileSync(join(root, 'renderer', 'index.html'), 'utf8');
+  assert.equal(index.match(/\bconnect-src\s+([^;"]+)/)?.[1]?.trim(),
+    'wss://aria-cuddle-relay.xiexy2hi.workers.dev');
+});
