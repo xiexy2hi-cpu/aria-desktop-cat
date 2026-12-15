@@ -912,6 +912,10 @@ if (typeof process !== 'undefined' && process.env.ARIA_CI_E2E_DIR && process.env
   app.whenReady().then(async () => {
     try {
       await until('Pet renderer did not initialize', () => win?.webContents.executeJavaScript('!!window.ariaE2E').catch(() => false));
+      win.webContents.on('console-message', (_ev, _lvl, msg) => {
+        if (/Content Security Policy|Refused to connect/i.test(msg)) report('Browser blocked WebSocket by content security policy.');
+        else if (/WebSocket/i.test(msg)) report('WebSocket browser diagnostic: ' + (msg.match(/net::ERR_[A-Z_]+|[Uu]nexpected response code: [0-9]{3}/)?.[0] || 'socket error'));
+      });
       openSettings();
       const ui = code => settingsWin.webContents.executeJavaScript(code);
       await until('Settings window did not load', () => ui("!!document.querySelector('#createInvite')").catch(() => false));
@@ -931,6 +935,8 @@ if (typeof process !== 'undefined' && process.env.ARIA_CI_E2E_DIR && process.env
         const invite = await waitFile('invite');
         await ui("document.querySelector('#inviteIn').value = " + JSON.stringify(invite) + "; document.querySelector('#joinInvite').click(); true");
       }
+      await until('UI join did not establish a pair; inspect state diagnostics', () => slot === 'A' || cuddleSnapshot().pairState === 'paired');
+      report('Post-join local pair state: ' + cuddleSnapshot().pairState);
       await until('Pair roster never showed both clients online', () => ui("!document.querySelector('#pairRoster').hidden && document.querySelector('#pairLocalStatus').dataset.online === 'true' && document.querySelector('#pairPeerStatus').dataset.online === 'true'"));
       report('Both devices are listed online.');
       signal(slot + '-online');
@@ -962,6 +968,12 @@ if (typeof process !== 'undefined' && process.env.ARIA_CI_E2E_DIR && process.env
       app.quit();
     } catch (error) {
       report(error.message);
+      const {pairState, status, peerOnline} = cuddleSnapshot();
+      report('Snapshot: ' + JSON.stringify({pairState, status, peerOnline, syncCuddles: settings.syncCuddles}));
+      try {
+        const content = await settingsWin.webContents.executeJavaScript("document.querySelector('#cuddleStatus')?.textContent");
+        if (typeof content === 'string' && !/https?:|[A-Za-z0-9_-]{25,}/.test(content)) report('UI state: ' + content.slice(0, 200));
+      } catch {}
       signal(slot + '-fail');
       app.exit(1);
     }
