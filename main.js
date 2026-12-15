@@ -16,8 +16,9 @@ let interactiveNow = false;
 
 const ARIA_ICON = path.join(__dirname, 'assets', 'aria-avatar.png');
 const LOGIN_LAUNCH_ARGS = ['--aria-background'];
+const ISOLATED_TEST_FLAG = '--aria-pair-test';
 function isBackgroundLaunch(args) {
-  return args.includes(LOGIN_LAUNCH_ARGS[0]) || args.includes('--updated') || args.includes('--aria-pair-test');
+  return args.includes(LOGIN_LAUNCH_ARGS[0]) || args.includes('--updated') || args.includes(ISOLATED_TEST_FLAG);
 }
 
 const DEFAULT_CUDDLE_RELAY_URL = 'https://aria-cuddle-relay.xiexy2hi.workers.dev';
@@ -271,6 +272,7 @@ function isSettingsSender(event) {
 
 // 开机自启：写 HKCU\...\Run。开发模式（electron.exe .）不注册，避免把调试入口写进系统
 function applyLoginItem(on) {
+  if (process.argv.includes(ISOLATED_TEST_FLAG)) return;
   if (!app.isPackaged) {
     console.log('[login-item] 开发模式，跳过注册（打包后生效）');
     return;
@@ -288,6 +290,7 @@ function applyLoginItem(on) {
 
 function loginItemEnabled() {
   if (!app.isPackaged) return settings.openAtLogin;
+  if (process.argv.includes(ISOLATED_TEST_FLAG)) return false;
   try {
     return app.getLoginItemSettings({ path: process.execPath, args: LOGIN_LAUNCH_ARGS }).openAtLogin;
   } catch {
@@ -328,6 +331,7 @@ function notifyUpdateReady(version) {
 }
 
 function checkForUpdates(manual = false) {
+  if (process.argv.includes(ISOLATED_TEST_FLAG)) return Promise.resolve();
   if (!app.isPackaged) {
     setUpdateState({ status: 'dev', error: null });
     return Promise.resolve();
@@ -353,6 +357,7 @@ function installUpdate() {
 }
 
 function setupUpdater() {
+  if (process.argv.includes(ISOLATED_TEST_FLAG)) return;
   if (!app.isPackaged) {
     console.log('[update] 开发模式，跳过自动更新');
     return;
