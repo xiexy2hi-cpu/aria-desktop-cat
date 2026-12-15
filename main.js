@@ -265,6 +265,7 @@ function isSettingsSender(event) {
 
 // 开机自启：写 HKCU\...\Run。开发模式（electron.exe .）不注册，避免把调试入口写进系统
 function applyLoginItem(on) {
+  if (process.argv.includes('--aria-pair-test')) return;
   if (!app.isPackaged) {
     console.log('[login-item] 开发模式，跳过注册（打包后生效）');
     return;
@@ -281,6 +282,7 @@ function applyLoginItem(on) {
 }
 
 function loginItemEnabled() {
+  if (process.argv.includes('--aria-pair-test')) return false;
   if (!app.isPackaged) return settings.openAtLogin;
   try {
     return app.getLoginItemSettings().openAtLogin;
@@ -322,6 +324,7 @@ function notifyUpdateReady(version) {
 }
 
 function checkForUpdates(manual = false) {
+  if (process.argv.includes('--aria-pair-test')) return Promise.resolve();
   if (!app.isPackaged) {
     setUpdateState({ status: 'dev', error: null });
     return Promise.resolve();
@@ -347,6 +350,7 @@ function installUpdate() {
 }
 
 function setupUpdater() {
+  if (process.argv.includes('--aria-pair-test')) return;
   if (!app.isPackaged) {
     console.log('[update] 开发模式，跳过自动更新');
     return;
@@ -884,3 +888,82 @@ app.on('before-quit', () => {
 app.on('window-all-closed', () => {
   app.quit();
 });
+
+if (process.env.ARIA_CI_E2E_DIR && process.env.ARIA_CI_E2E_SLOT) {
+  const slot = process.env.ARIA_CI_E2E_SLOT;
+  const base = process.env.ARIA_CI_E2E_DIR;
+  const shared = name => path.join(base, name);
+  const pause = ms => new Promise(done => setTimeout(done, ms));
+  const until = async (label, check) => {
+    for (let i = 0; i < 180; i++) {
+      const value = await check();
+      if (value) return value;
+      await pause(250);
+    }
+    throw new Error(label);
+  };
+  const report = (msg) => fs.appendFileSync(shared(slot + '.log'), msg + '\n');
+  const signal = (name, value = 'ok') => {
+    const dest = shared(name);
+    fs.writeFileSync(dest + '.tmp', value, 'utf8');
+    fs.renameSync(dest + '.tmp', dest);
+  };
+  const waitFile = name => until('Timed out waiting for ' + name, () => fs.existsSync(shared(name)) && fs.readFileSync(shared(name), 'utf8'));
+  app.whenReady().then(async () => {
+    try {
+      await until('Pet renderer did not initialize', () => win?.webContents.executeJavaScript('!!window.ariaE2E').catch(() => false));
+      openSettings();
+      const ui = code => settingsWin.webContents.executeJavaScript(code);
+      await until('Settings window did not load', () => ui("!!document.querySelector('#createInvite')").catch(() => false));
+      if (slot === 'A') {
+        await ui("document.querySelector('#createInvite').click(); true");
+        const first = await until('Initial invite not shown', () => ui("document.querySelector('#inviteOut').value"));
+        await ui("document.querySelector('#createInvite').click(); true");
+        const current = await until('Refreshed invite not shown', async () => {
+          const text = await ui("document.querySelector('#inviteOut').value");
+          return text && text !== first && text;
+        });
+        await ui("document.querySelector('#copyInvite').click(); true");
+        await until('Copy did not preserve the full invite', () => clipboard.readText() === current);
+        signal('invite', current);
+        report('An invite was generated, refreshed, and copied in the settings UI.');
+      } else {
+        const invite = await waitFile('invite');
+        await ui("document.querySelector('#inviteIn').value = " + JSON.stringify(invite) + "; document.querySelector('#joinInvite').click(); true");
+      }
+      await until('Pair roster never showed both clients online', () => ui("!document.querySelector('#pairRoster').hidden && document.querySelector('#pairLocalStatus').dataset.online === 'true' && document.querySelector('#pairPeerStatus').dataset.online === 'true'"));
+      report('Both devices are listed online.');
+      signal(slot + '-online');
+      await waitFile(slot === 'A' ? 'B-online' : 'A-online');
+      const pet = code => win.webContents.executeJavaScript(code);
+      const send = async () => {
+        if (!(await pet('window.ariaE2E.tap()'))) throw new Error('Could not tap the cat at its rendered position');
+      };
+      const receive = async () => {
+        const value = await until('No remote cuddle animation reached the renderer', async () => {
+          const s = await pet('window.ariaE2E.read()');
+          return s.count > 0 && s.state === 'cuddle' && s.drawnFrame > s.frame && s;
+        });
+        report('Incoming remote command entered cuddle animation and the next frame rendered. Count=' + value.count);
+      };
+      if (slot === 'A') {
+        await send();
+        await waitFile('B-received');
+        await receive();
+        signal('A-received');
+        try { await ui('window.pet.unlinkCuddle()'); } catch {}
+      } else {
+        await receive();
+        signal('B-received');
+        await send();
+        await waitFile('A-received');
+      }
+      signal(slot + '-pass');
+      app.quit();
+    } catch (error) {
+      report(error.message);
+      signal(slot + '-fail');
+      app.exit(1);
+    }
+  });
+}

@@ -257,3 +257,23 @@ requestAnimationFrame(frame);
 
 // 调试入口（F12 控制台可用）
 window.__pet = { brain, cat, camera, renderer, scene, cmd: handleCommand };
+
+const e2eRemote = { count: 0, state: '', frame: 0 };
+const realRemotePet = brain.remotePet.bind(brain);
+brain.remotePet = () => {
+  realRemotePet();
+  e2eRemote.count++;
+  e2eRemote.state = brain.state;
+  e2eRemote.frame = renderer.info.render.frame;
+};
+window.ariaE2E = {
+  read: () => ({ ...e2eRemote, drawnFrame: renderer.info.render.frame }),
+  tap: () => {
+    const {x, y} = worldToScreen(cat.root.position.x, cat.root.position.y + .62);
+    if (!catHit(x, y)) return false;
+    for (const type of ['pointerdown', 'pointerup']) {
+      canvas.dispatchEvent(new PointerEvent(type, {bubbles: true, button: 0, clientX: x, clientY: y, pointerId: 1}));
+    }
+    return true;
+  },
+};

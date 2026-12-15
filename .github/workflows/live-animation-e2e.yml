@@ -1,0 +1,51 @@
+name: Windows live two-way cuddle animation E2E
+on:
+  push:
+    branches: [test/aria-live-animation-e2e]
+permissions:
+  contents: read
+jobs:
+  animation:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: node --test tests/pet-startup.test.cjs
+      - run: npm ci
+      - run: npm run dist:dir -- --publish never
+      - name: Exercise two packaged renderers against the live relay
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path 'dist/win-unpacked/Aria.exe').Path
+          $env:ARIA_CI_E2E_DIR = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'AriaLiveE2E') | Select-Object -ExpandProperty FullName
+          $children = @()
+          try {
+            foreach ($slot in @('A','B')) {
+              $env:ARIA_CI_E2E_SLOT = $slot
+              $profile = Join-Path $env:RUNNER_TEMP "AriaLiveProfile-$slot"
+              $children += Start-Process -FilePath $exe -WindowStyle Hidden -ArgumentList ('--aria-pair-test --user-data-dir="{0}"' -f $profile) -PassThru
+            }
+            $deadline = (Get-Date).AddSeconds(165)
+            while ((Get-Date) -lt $deadline) {
+              $files = @(Get-ChildItem -LiteralPath $env:ARIA_CI_E2E_DIR -Name)
+              if (($files -contains 'A-pass') -and ($files -contains 'B-pass')) { break }
+              if (($files -contains 'A-fail') -or ($files -contains 'B-fail')) { break }
+              if ($children.Where({$_.HasExited -and $_.ExitCode -ne 0}).Count -gt 0) { break }
+              Start-Sleep -Seconds 1
+            }
+            foreach ($slot in @('A','B')) {
+              $log = Join-Path $env:ARIA_CI_E2E_DIR "$slot.log"
+              if (Test-Path -LiteralPath $log) { Write-Host "::group::Client $slot"; Get-Content -LiteralPath $log; Write-Host '::endgroup::' }
+              if (-not (Test-Path -LiteralPath (Join-Path $env:ARIA_CI_E2E_DIR "$slot-pass"))) { $failed = $true }
+            }
+            if ($failed) { throw 'Packaged clients did not both render a remote cuddle' }
+          } finally {
+            foreach ($p in $children) { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
+          }
