@@ -70,3 +70,18 @@ jobs:
             if ($null -ne $secondary -and -not $secondary.HasExited) { Stop-Process -Id $secondary.Id -Force }
             if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
           }
+      - name: Package an isolated test copy
+        shell: pwsh
+        run: |
+          tar.exe -acf Aria-0.3.1-UX-Windows.zip -C dist/win-unpacked .
+          if ($LASTEXITCODE -ne 0) { throw 'Portable zip failed' }
+          (Get-FileHash Aria-0.3.1-UX-Windows.zip -Algorithm SHA256).Hash | Set-Content Aria-0.3.1-UX-Windows.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aria-0.3.1-UX-Portable
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            Aria-0.3.1-UX-Windows.zip
+            Aria-0.3.1-UX-Windows.sha256
