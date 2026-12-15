@@ -265,6 +265,7 @@ function isSettingsSender(event) {
 
 // 开机自启：写 HKCU\...\Run。开发模式（electron.exe .）不注册，避免把调试入口写进系统
 function applyLoginItem(on) {
+  if (process.argv.includes('--aria-pair-test')) return;
   if (!app.isPackaged) {
     console.log('[login-item] 开发模式，跳过注册（打包后生效）');
     return;
@@ -281,6 +282,7 @@ function applyLoginItem(on) {
 }
 
 function loginItemEnabled() {
+  if (process.argv.includes('--aria-pair-test')) return false;
   if (!app.isPackaged) return settings.openAtLogin;
   try {
     return app.getLoginItemSettings().openAtLogin;
@@ -322,6 +324,7 @@ function notifyUpdateReady(version) {
 }
 
 function checkForUpdates(manual = false) {
+  if (process.argv.includes('--aria-pair-test')) return Promise.resolve();
   if (!app.isPackaged) {
     setUpdateState({ status: 'dev', error: null });
     return Promise.resolve();
@@ -347,6 +350,7 @@ function installUpdate() {
 }
 
 function setupUpdater() {
+  if (process.argv.includes('--aria-pair-test')) return;
   if (!app.isPackaged) {
     console.log('[update] 开发模式，跳过自动更新');
     return;

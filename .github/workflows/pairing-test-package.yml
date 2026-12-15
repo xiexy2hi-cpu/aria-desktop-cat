@@ -1,0 +1,56 @@
+name: Aria Windows pairing test package
+on:
+  push:
+    branches: [test/aria-0.3.1-pairing]
+    paths:
+      - .github/workflows/pairing-test-package.yml
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: node --test tests/pet-startup.test.cjs
+      - run: npm version 0.3.1 --no-git-tag-version --ignore-scripts
+      - run: npm ci
+      - run: npm run dist:dir -- --publish never
+      - name: Start both independent portable instances
+        shell: pwsh
+        run: |
+          $dir = (Resolve-Path 'dist/win-unpacked').Path
+          $app = Get-Item (Join-Path $dir 'Aria.exe') -ErrorAction Stop
+          if ($app.VersionInfo.ProductVersion -notmatch '^0\.3\.1(?:$|[.+-])') { throw 'Unexpected portable binary version' }
+          if (!(Test-Path (Join-Path $dir 'resources/app.asar'))) { throw 'Packaged application is missing' }
+          $procs = @()
+          try {
+            foreach ($slot in @('A','B')) {
+              $profile = Join-Path $env:RUNNER_TEMP "Aria-031-Pair-$slot"
+              $p = Start-Process -FilePath $app.FullName -ArgumentList ('--aria-pair-test --user-data-dir="{0}"' -f $profile) -PassThru
+              $procs += $p
+              Start-Sleep -Seconds 6
+              if ($p.HasExited -or !(Test-Path $profile -PathType Container)) { throw "Portable test instance $slot failed to start" }
+              $script = @'
+          @echo off
+          start "" "%~dp0Aria.exe" --aria-pair-test "--user-data-dir=%LOCALAPPDATA%\Aria-031-Pair-SLOT"
+          '@
+              $script.Replace('SLOT',$slot) | Set-Content -Path (Join-Path $dir "Start-Pair-$slot.cmd") -Encoding ascii
+            }
+            if ($procs.Where({$_.HasExited}).Count -ne 0) { throw 'Portable instances did not remain running at the same time' }
+          } finally {
+            foreach ($p in $procs) { if (!$p.HasExited) { Stop-Process -Id $p.Id -Force } }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aria-0.3.1-Pairing-Test-Windows-x64
+          retention-days: 3
+          compression-level: 1
+          if-no-files-found: error
+          path: dist/win-unpacked/
