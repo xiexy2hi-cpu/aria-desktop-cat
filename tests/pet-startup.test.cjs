@@ -203,14 +203,14 @@ test('the settings header identifies the installed build, and version metadata a
   const html = readFileSync(join(root, 'renderer', 'settings.html'), 'utf8');
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
-  assert.equal(pkg.version, '0.3.1');
+  assert.match(pkg.version, /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/);
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[''].version, pkg.version);
   assert.match(html, /<header>[\s\S]*?id="ver">当前版本：加载中…<\/span>[\s\S]*?<\/header>/);
   const code = html.split('\n').find((line) => line.includes("$('#ver').textContent"));
   const el = {};
   vm.runInNewContext(code, { $: () => el, state: { version: pkg.version, packaged: true } });
-  assert.equal(el.textContent, '当前版本：v0.3.1');
+  assert.equal(el.textContent, `当前版本：v${pkg.version}`);
 });
 
 test('Windows packaging and the tray use the same transparent Aria avatar', () => {
