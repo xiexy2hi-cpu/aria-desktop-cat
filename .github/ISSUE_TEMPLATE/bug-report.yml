@@ -1,0 +1,46 @@
+name: Aria 使用问题
+description: 反馈安装、启动、跨设备贴贴或更新问题
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: "这个页面公开可见。请勿贴出完整邀请、配对码、解锁码、个人资料或带有隐私内容的截图。"
+  - type: dropdown
+    id: area
+    attributes:
+      label: 出问题的环节
+      options:
+        - 下载或安装
+        - 启动或找不到猫
+        - 跨设备贴贴
+        - 自动更新
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: aria-version
+    attributes:
+      label: Aria 版本
+      placeholder: "例如 0.3.0；未装上可填写安装包文件名"
+    validations:
+      required: true
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows 版本
+      placeholder: "例如 Windows 11 24H2、64 位"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题和重现步骤
+      description: "请写下你点了什么、原本预期什么、实际发生了什么。有报错的话请粘贴脱敏后的文字。"
+      placeholder: "例如：已配对，双方在线；摸这边的猫后，对方没有反应。"
+    validations:
+      required: true
+  - type: textarea
+    id: extra-details
+    attributes:
+      label: 补充信息（选填）
+      description: "贴贴问题请注明两端版本和是否显示在线；更新问题请注明从哪个版本升到哪个版本。"
