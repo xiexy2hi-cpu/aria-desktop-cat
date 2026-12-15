@@ -12,7 +12,7 @@ Aria 是一只住在任务栏上方的小猫。它会溜达、打盹、扑蝶，
 
 日常桌面陪伴不需要配对。新配对的两台设备共享 10 次贴贴体验，只有送达才扣次；离线不会扣次数，也不会补发。想退出时，右键托盘图标 → **退出**。
 
-**已经装过？** 右键托盘图标 → **检查更新**；也可以从发布页下载最新版安装包。自动更新出问题时，先用安装包更新；反馈时请附上 Aria 版本、Windows 版本和报错，不要贴完整邀请或解锁码。
+**已经装过？** 右键托盘图标 → **检查更新**；也可以从发布页下载最新版安装包。自动更新出问题时，先用安装包更新；如果还不行，可以[反馈安装、更新或贴贴问题](https://github.com/xiexy2hi-cpu/aria-desktop-cat/issues/new?template=bug-report.yml)。请不要公开完整邀请、配对码或解锁码。
 
 ## 从源码运行（开发者）
 
@@ -106,9 +106,9 @@ npm start
 
 发版流程：
 
-1. 改 `package.json` 的 `version`
-2. `npm run dist`
-3. 在 GitHub 建对应版本号的 Release，上传 **三个文件**：
+1. 同步更新 `package.json` 和 `package-lock.json` 的版本，例如执行 `npm version <版本> --no-git-tag-version`。
+2. 在 GitHub Actions 手动运行 [Validate Windows installer](https://github.com/xiexy2hi-cpu/aria-desktop-cat/actions/workflows/validate-windows-release.yml)，选择候选版本所在分支。它会检查完整安装包、差量文件和更新清单，并在 Windows 上安装、启动，不会自动发布。仅在需要临时取包时勾选 `keep_artifact`，产物保留一天。
+3. 验证通过后，在 GitHub 建对应版本号的 Release，上传同一次构建生成的 **三个文件**：
    - `dist/Aria-DesktopCat-<版本>-Setup.exe`
    - `dist/Aria-DesktopCat-<版本>-Setup.exe.blockmap`
    - `dist/latest.yml`
