@@ -4,6 +4,7 @@ on:
     branches: [test/aria-0.3.1-pairing]
     paths:
       - .github/workflows/pairing-test-package.yml
+      - renderer/index.html
 permissions:
   contents: read
 jobs:
