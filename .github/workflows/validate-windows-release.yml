@@ -1,0 +1,73 @@
+name: Validate Windows installer
+on:
+  workflow_dispatch:
+    inputs:
+      keep_artifact:
+        description: Keep a downloadable test artifact in this public repository for one day
+        default: false
+        type: boolean
+  push:
+    branches: [main]
+    paths: [.github/workflows/validate-windows-release.yml]
+permissions:
+  contents: read
+concurrency:
+  group: aria-windows-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run dist -- --publish never
+      - name: Verify the Windows installer and update files
+        shell: pwsh
+        run: |
+          $manifest = Get-Content package.json -Raw | ConvertFrom-Json
+          $version = $manifest.version
+          if ($version -notmatch '^\d+\.\d+\.\d+([.+-][0-9A-Za-z.-]+)?$') { throw "Invalid package version: $version" }
+          $name = "Aria-DesktopCat-$version-Setup.exe"
+          $installer = Get-Item "dist/$name" -ErrorAction Stop
+          $blockmap = Get-Item "dist/$name.blockmap" -ErrorAction Stop
+          $metadata = Get-Content 'dist/latest.yml' -Raw -ErrorAction Stop
+          $hash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash $installer -Algorithm SHA512).Hash))
+          $versionPattern = '(?m)^version:\s*' + [regex]::Escape($version) + '\s*$'
+          if ($installer.Length -lt 50000000 -or $blockmap.Length -eq 0 -or $metadata -notmatch $versionPattern -or -not $metadata.Contains($name) -or -not $metadata.Contains($hash)) {
+            throw 'Incomplete artifact or update manifest mismatch'
+          }
+          "ARIA_VERSION=$version" >> $env:GITHUB_ENV
+          "ARIA_INSTALLER=$($installer.FullName)" >> $env:GITHUB_ENV
+      - name: Smoke-test a fresh Windows installation and launch
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'AriaInstall'
+          $setup = Start-Process -FilePath $env:ARIA_INSTALLER -ArgumentList '/S', "/D=$install" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Setup exited with code $($setup.ExitCode)" }
+          $app = Get-Item (Join-Path $install 'Aria.exe') -ErrorAction Stop
+          $expectedVersion = '^' + [regex]::Escape($env:ARIA_VERSION) + '(?:$|[.+-])'
+          if ($app.VersionInfo.ProductVersion -notmatch $expectedVersion) { throw 'Installed version does not match package.json' }
+          $process = Start-Process -FilePath $app.FullName -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            if ($process.HasExited) { throw "Aria exited during startup: $($process.ExitCode)" }
+          } finally {
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.keep_artifact }}
+        with:
+          name: Aria-Windows-x64
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            dist/*-Setup.exe
+            dist/*-Setup.exe.blockmap
+            dist/latest.yml
