@@ -1,19 +1,29 @@
-# Aria小猫咪 Desktop Cat
+# Aria 小猫咪 · Windows 桌面宠物
 
-Windows 桌面宠物：一只圆润卡通的狸花加白猫，常驻在任务栏上方，按真实猫的作息在桌面上溜达、休息、吃饭、跑酷、扑蝶。
+Aria 是一只住在任务栏上方的小猫。它会溜达、打盹、扑蝶，也可以把你的一次摸摸变成发给远方那只桌面猫的「贴贴」信号。
 
-## 运行
+**[下载 Aria 免费测试版（Windows x64）](https://github.com/xiexy2hi-cpu/aria-desktop-cat/releases/latest)**
 
-双击 **`启动.vbs`**（无黑窗）。
+## 从安装到第一次贴贴
 
-或命令行：
+1. 打开上面的发布页，在 **Assets（资源）** 中下载 `Aria-DesktopCat-<版本>-Setup.exe` 并运行。不要下载 `Source code` 或 `latest.yml`。
+2. 安装并启动后，左键点一下猫可以摸摸。找不到猫时，看看 Windows 任务栏右下角的托盘，右键点 Aria 图标即可显示、隐藏或打开设置。
+3. 两台电脑都安装最新版，托盘右键 → **设置… → 跨国贴贴**。一方点 **生成邀请 → 复制完整邀请**，另一方粘贴后点 **加入配对**。两边都在线时，摸一下自己的猫，对方的猫就会有反应。
+
+日常桌面陪伴不需要配对。新配对的两台设备共享 10 次贴贴体验，只有送达才扣次；离线不会扣次数，也不会补发。想退出时，右键托盘图标 → **退出**。
+
+**已经装过？** 右键托盘图标 → **检查更新**；也可以从发布页下载最新版安装包。自动更新出问题时，先用安装包更新；反馈时请附上 Aria 版本、Windows 版本和报错，不要贴完整邀请或解锁码。
+
+## 从源码运行（开发者）
+
+在 Windows 上安装 Node.js 后，在仓库目录执行：
 
 ```powershell
-cd C:\Users\HUAWEI\Documents\desktop-cat
-.\node_modules\electron\dist\electron.exe .
+npm ci
+npm start
 ```
 
-关闭：右键托盘图标 → 退出。窗口本身是点击穿透的，正常点不穿它。
+日常使用请下载上面的安装包，无需 Node.js 或手动运行 `启动.vbs`。
 
 ## 托盘菜单
 
@@ -79,13 +89,12 @@ cd C:\Users\HUAWEI\Documents\desktop-cat
 ## 已知限制
 
 - 未做「全屏应用自动隐藏」：看全屏视频/玩游戏时猫仍在最上层（可托盘手动隐藏）
-- 未做开机自启
 - 声音是合成音，不如采样音效真实
 - 只在单显示器、Windows 11、125% 缩放下实测过；多显示器会跟随主屏工作区
 
 ## 自动更新
 
-安装版启动 15 秒后自动检查一次，之后每 4 小时一次。发现新版本后台下载（带 blockmap，只下差量），完成后弹系统通知；托盘菜单出现「重启以更新到 vX」，设置窗口显示进度和「重启安装」按钮。用户不点也没关系：下次正常退出时会静默装上。
+安装版启动 15 秒后自动检查一次，之后每 4 小时一次。发现新版本后后台下载（差量更新不可用时会下载完整安装包），完成后弹系统通知；托盘菜单出现「重启以更新到 vX」，设置窗口显示进度和「重启安装」按钮。用户不点也没关系：下次正常退出时会静默装上。
 
 发布源在 `package.json` 的 `build.publish`，**发布前必须改成你的仓库**：
 
@@ -99,8 +108,9 @@ cd C:\Users\HUAWEI\Documents\desktop-cat
 
 1. 改 `package.json` 的 `version`
 2. `npm run dist`
-3. 在 GitHub 建对应版本号的 Release，上传 **两个文件**：
+3. 在 GitHub 建对应版本号的 Release，上传 **三个文件**：
    - `dist/Aria-DesktopCat-<版本>-Setup.exe`
+   - `dist/Aria-DesktopCat-<版本>-Setup.exe.blockmap`
    - `dist/latest.yml`
 
 `latest.yml` 不能漏。客户端靠它比对版本、校验 sha512；缺了它，装了新包的用户也会一直显示"已是最新"。
@@ -115,7 +125,7 @@ python -m http.server 8765 --directory dist-update
 $env:ARIA_UPDATE_URL = "http://127.0.0.1:8765"; "$env:LOCALAPPDATA\Programs\Aria\Aria.exe"
 ```
 
-`ARIA_UPDATE_URL` 只用于调试，正常安装版不读这个变量。
+`ARIA_UPDATE_URL` 是供安装版联调使用的更新源覆盖变量；普通安装和更新无需设置。
 
 ## 许可 License
 
