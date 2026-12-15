@@ -202,17 +202,20 @@ async function boot() {
   layout();
   window.addEventListener('resize', layout);
 
-  const settings = (await window.pet?.getSettings?.()) || {};
-  if (typeof settings.scale === 'number') {
-    scaleSetting = settings.scale;
-    layout();
-  }
-  if (settings.mute) sound.muted = true;
-
+  // 先接收命令并启动动画；读取外观失败也不能中断贴贴。
   window.pet?.onCommand?.(handleCommand);
-
-  // 启动时立刻按作息进入状态
   brain.pick(new Date());
+
+  try {
+    const settings = (await window.pet?.getPetSettings?.()) || {};
+    if (typeof settings.scale === 'number') {
+      scaleSetting = settings.scale;
+      layout();
+    }
+    if (typeof settings.mute === 'boolean') sound.muted = settings.mute;
+  } catch (error) {
+    console.warn('[startup] 读取外观设置失败，沿用默认值', error);
+  }
 }
 
 // ---------------- 主循环 ----------------

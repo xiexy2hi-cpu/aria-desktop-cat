@@ -602,6 +602,14 @@ ipcMain.on('opacity', (_e, v) => {
   win.setOpacity(Math.max(0.2, Math.min(1, Number(v) || 1)));
 });
 
+ipcMain.handle('get-pet-settings', (event) => {
+  if (!win || win.isDestroyed() || event.sender !== win.webContents ||
+    event.senderFrame !== win.webContents.mainFrame) {
+    throw new Error('只能从桌面猫主窗口读取外观设置');
+  }
+  return { scale: settings.scale, mute: settings.mute };
+});
+
 ipcMain.handle('get-settings', (event) => {
   if (!isSettingsSender(event)) throw new Error('只能从设置窗口读取设置');
   return {
