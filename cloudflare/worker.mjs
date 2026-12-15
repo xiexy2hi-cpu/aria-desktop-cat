@@ -102,8 +102,9 @@ export class PairHub extends DurableObject {
 
   async createPair(request) {
     const body = await readJson(request);
-    if (!body || typeof body.installationId !== 'string' || !/^[a-f0-9]{32}$/.test(body.installationId)) {
-      return json({ error: '请更新 Aria 后再创建配对' }, 426);
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      ('installationId' in body && (typeof body.installationId !== 'string' || !/^[a-f0-9]{32}$/.test(body.installationId)))) {
+      return json({ error: '请求无效' }, 400);
     }
     const pairId = randomHex(16);
     const deviceToken = randomToken(32);
@@ -115,6 +116,7 @@ export class PairHub extends DurableObject {
       pairId,
       tokenHashes: [await digest(deviceToken), null],
       installationHashes: [installationHash, null],
+      hasModernDevice: typeof body.installationId === 'string',
       inviteHash,
       inviteExpiresAt,
       createdAt: Date.now(),
@@ -153,8 +155,9 @@ export class PairHub extends DurableObject {
 
   async joinPair(request) {
     const body = await readJson(request);
-    if (!body || typeof body.installationId !== 'string' || !/^[a-f0-9]{32}$/.test(body.installationId)) {
-      return json({ error: '请更新 Aria 后再加入配对' }, 426);
+    if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      ('installationId' in body && (typeof body.installationId !== 'string' || !/^[a-f0-9]{32}$/.test(body.installationId)))) {
+      return json({ error: '请求无效' }, 400);
     }
     if (!body || typeof body.inviteCode !== 'string' || !/^[A-Za-z0-9_-]{20,40}$/.test(body.inviteCode)) {
       return json({ error: '邀请内容无效' }, 400);
@@ -175,9 +178,12 @@ export class PairHub extends DurableObject {
 
     const deviceToken = randomToken(32);
     record.tokenHashes[1] = await digest(deviceToken);
-    if (!Array.isArray(record.installationHashes)) record.installationHashes = [null, null];
+    const hadInstallationHashes = Array.isArray(record.installationHashes);
+    if (!hadInstallationHashes) record.installationHashes = [null, null];
     record.installationHashes[1] = await this.installationHash(body.installationId, deviceToken);
-    record.entitlementId = await this.ensureEntitlementId(record);
+    // Older pairs with no new-protocol device keep their existing behavior.
+    record.hasModernDevice = (record.hasModernDevice ?? hadInstallationHashes) || typeof body.installationId === 'string';
+    if (record.hasModernDevice) record.entitlementId = await this.ensureEntitlementId(record);
     record.inviteHash = null;
     record.inviteExpiresAt = null;
     await this.ctx.storage.put(key, record);
@@ -242,6 +248,9 @@ export class PairHub extends DurableObject {
   }
 
   async getEntitlement(record) {
+    if (record.tokenHashes?.[1] && !(record.hasModernDevice ?? Array.isArray(record.installationHashes))) {
+      return { used: 0, limit: FREE_RELAY_LIMIT, unlocked: true, remaining: null };
+    }
     const entitlementId = await this.ensureEntitlementId(record);
     if (!entitlementId) return { used: 0, limit: FREE_RELAY_LIMIT, unlocked: false, remaining: FREE_RELAY_LIMIT };
     const key = `entitlement:${entitlementId}`;
@@ -367,7 +376,8 @@ export class PairHub extends DurableObject {
         attachment.pairComplete = false;
       }
       if (record.tokenHashes[1]) {
-        await this.ensureEntitlementId(record);
+        record.hasModernDevice ??= Array.isArray(record.installationHashes);
+        if (record.hasModernDevice) await this.ensureEntitlementId(record);
         await this.ctx.storage.put(`pair:${attachment.pairId}`, record);
       }
       attachment.authenticated = true;
