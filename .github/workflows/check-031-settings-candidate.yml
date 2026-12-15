@@ -48,19 +48,43 @@ jobs:
           $app = Get-Item (Join-Path $install 'Aria.exe') -ErrorAction Stop
           $expectedVersion = '^' + [regex]::Escape($env:ARIA_VERSION) + '(?:$|[.+-])'
           if ($app.VersionInfo.ProductVersion -notmatch $expectedVersion) { throw 'Installed version does not match package.json' }
-          $process = Start-Process -FilePath $app.FullName -PassThru
+          $primaryProfile = Join-Path $env:RUNNER_TEMP 'AriaManualLaunch'
+          $process = Start-Process -FilePath $app.FullName -ArgumentList @('--remote-debugging-port=9222', ('--user-data-dir="{0}"' -f $primaryProfile)) -PassThru
           $secondary = $null
           try {
             Start-Sleep -Seconds 5
             if ($process.HasExited) { throw "Aria exited during startup: $($process.ExitCode)" }
-            $deadline = (Get-Date).AddSeconds(20)
-            do {
-              $process.Refresh()
-              if ($process.MainWindowTitle -like '*设置*') { break }
-              Start-Sleep -Milliseconds 400
-            } while ((Get-Date) -lt $deadline)
-            if ($process.MainWindowTitle -notlike '*设置*') { throw 'Manual launch did not open the settings window' }
-            Write-Host "Manual launch opened settings: $($process.MainWindowTitle)"
+            @'
+          const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          const expected = '当前版本：v' + process.env.ARIA_VERSION;
+          let last = 'No Chromium target yet';
+          for (let attempt = 0; attempt < 25; attempt++) {
+            try {
+              const targets = await (await fetch('http://127.0.0.1:9222/json/list', {signal: AbortSignal.timeout(1500)})).json();
+              const target = targets.find((row) => row.type === 'page' && /\/renderer\/settings\.html(?:$|[?#])/.test(row.url));
+              if (!target) throw new Error('Settings target not found; open URLs: ' + targets.map(row => row.url).join(', '));
+              const label = await new Promise((resolve, reject) => {
+                const ws = new WebSocket(target.webSocketDebuggerUrl);
+                const timer = setTimeout(() => { ws.close(); reject(new Error('Settings document did not answer')); }, 2500);
+                ws.addEventListener('open', () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: "document.querySelector('#ver')?.textContent", returnByValue: true } })));
+                ws.addEventListener('message', (event) => {
+                  const message = JSON.parse(event.data);
+                  if (message.id !== 1) return;
+                  clearTimeout(timer);
+                  ws.close();
+                  resolve(message.result?.result?.value);
+                });
+                ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('Could not read settings document')); });
+              });
+              if (label !== expected) throw new Error('Unexpected settings label: ' + label);
+              console.log('Manual launch opened the installed settings: ' + label);
+              process.exit(0);
+            } catch (err) { last = String(err); await sleep(800); }
+          }
+          throw new Error(last);
+          '@ | Set-Content -Encoding utf8 check-aria-settings.mjs
+            node check-aria-settings.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Manual launch did not display the expected version in settings' }
             $profile = Join-Path $env:RUNNER_TEMP 'AriaPairTestB'
             $secondary = Start-Process -FilePath $app.FullName -ArgumentList ('--user-data-dir="{0}"' -f $profile) -PassThru
             Start-Sleep -Seconds 8
