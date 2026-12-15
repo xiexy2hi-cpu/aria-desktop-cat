@@ -1,0 +1,61 @@
+name: Verify and publish Aria v0.3.0
+on:
+  push:
+    branches: [release/aria-v0.3.0]
+    paths: [.github/workflows/publish-aria-030.yml]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: aria-v0.3.0-publish
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: xiexy2hi-cpu/aria-desktop-cat
+    steps:
+      - name: Fetch the validated Windows build and verify checksum
+        shell: pwsh
+        run: |
+          gh run download 49439813874 -n Aria-0.3.0-Windows-x64 -D release
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to download build' }
+          $exe = Get-Item release/Aria-DesktopCat-0.3.0-Setup.exe
+          $hash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash $exe -Algorithm SHA512).Hash))
+          $metadata = Get-Content release/latest.yml -Raw
+          if ($exe.Length -lt 50000000 -or -not $metadata.Contains($hash) -or $metadata -notmatch 'version: 0\.3\.0') {
+            throw 'Invalid installer or update manifest'
+          }
+          Get-Item release/Aria-DesktopCat-0.3.0-Setup.exe.blockmap -ErrorAction Stop
+      - name: Smoke-test a clean Windows installation
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'AriaInstall'
+          $setup = (Resolve-Path release/Aria-DesktopCat-0.3.0-Setup.exe).Path
+          $p = Start-Process -FilePath $setup -ArgumentList '/S', "/D=$install" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup exit code $($p.ExitCode)" }
+          $app = Get-Item (Join-Path $install 'Aria.exe') -ErrorAction Stop
+          if ($app.VersionInfo.ProductVersion -notlike '0.3.0*') { throw 'Installed product version is incorrect' }
+          $p = Start-Process -FilePath $app.FullName -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            if ($p.HasExited) { throw "Aria exited during the startup smoke test: $($p.ExitCode)" }
+          } finally {
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
+      - name: Publish the checked build
+        shell: pwsh
+        run: |
+          @'
+          Aria 小猫咪 0.3.0 · Windows x64 免费测试版
+
+          - 新配对新增 10 次共享贴贴体验，仅在信号送达时扣减，离线不扣。
+          - 用完后可在设置中输入解锁码，继续不限次数贴贴。
+          - 两台已升级的设备重新配对时，保留体验次数和解锁状态。仅由旧版组成的配对保持原有行为。
+
+          首次使用请下载并运行 Aria-DesktopCat-0.3.0-Setup.exe。
+          '@ | Set-Content -Encoding utf8 release-notes.md
+          gh release create v0.3.0 release/Aria-DesktopCat-0.3.0-Setup.exe release/Aria-DesktopCat-0.3.0-Setup.exe.blockmap release/latest.yml --repo $env:GH_REPO --target e125ce5a11ab238aabe6f07c688e444c9950427b --title "Aria Desktop Cat v0.3.0" --notes-file release-notes.md --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
