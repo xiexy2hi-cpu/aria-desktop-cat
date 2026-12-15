@@ -889,7 +889,7 @@ app.on('window-all-closed', () => {
   app.quit();
 });
 
-if (process.env.ARIA_CI_E2E_DIR && process.env.ARIA_CI_E2E_SLOT) {
+if (typeof process !== 'undefined' && process.env.ARIA_CI_E2E_DIR && process.env.ARIA_CI_E2E_SLOT) {
   const slot = process.env.ARIA_CI_E2E_SLOT;
   const base = process.env.ARIA_CI_E2E_DIR;
   const shared = name => path.join(base, name);
