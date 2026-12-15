@@ -105,3 +105,29 @@ test('refreshing a pending invite replaces the shown code without requiring a de
   await assert.rejects(refresh(event, relayUrl), /配对编号不匹配/);
   assert.equal(vm.runInContext('cuddleCredential.pairId', context), pairId);
 });
+
+test('pairing status sits directly under the invitation and copying leaves that status visible', async () => {
+  const settings = readFileSync(join(root, 'renderer', 'settings.html'), 'utf8');
+  assert.match(settings, /<label for="inviteOut">配对码与完整邀请<\/label>/);
+  assert.match(settings, /请完整复制下方邀请[^<]+无需删除任何文字/);
+  assert.match(settings, /<textarea id="inviteOut"[^>]*><\/textarea>\s*<div [^>]*id="cuddleStatus"/);
+
+  const invite = 'Aria贴贴配对\nhttps://test.workers.dev\n123456 789ABC DEFGHJ KMNPQR ST';
+  const nodes = {
+    '#inviteOut': { value: invite },
+    '#cuddleStatus': { textContent: '等待对方加入' },
+    '#inviteCopyStatus': { textContent: '' },
+    '#copyInvite': { disabled: false, addEventListener(_, fn) { this.click = fn; } },
+  };
+  const start = settings.indexOf("  $('#copyInvite').addEventListener");
+  const end = settings.indexOf("  $('#joinInvite').addEventListener", start);
+  let clipboard;
+  vm.runInNewContext(settings.slice(start, end), {
+    $: (selector) => nodes[selector],
+    window: { pet: { async copyText(value) { clipboard = value; } } },
+  });
+  await nodes['#copyInvite'].click();
+  assert.equal(clipboard, invite);
+  assert.equal(nodes['#cuddleStatus'].textContent, '等待对方加入');
+  assert.match(nodes['#inviteCopyStatus'].textContent, /已完整复制/);
+});

@@ -90,7 +90,7 @@
   .relay-form textarea { min-height: 56px; }
   .relay-line, .relay-actions { display: flex; align-items: center; gap: 8px; }
   .relay-line input { min-width: 0; flex: 1; }
-  .relay-status { min-height: 20px; margin-top: 8px; color: var(--dim); font-size: 12px; }
+  .relay-status { min-height: 20px; margin: 4px 0 8px; color: var(--dim); font-size: 12px; }
   .license-line { display: flex; align-items: center; gap: 8px; }
   .license-line input {
     min-width: 0; flex: 1; border: 1px solid var(--line); border-radius: 8px;
@@ -147,17 +147,21 @@
         <input id="relayUrl" type="url" placeholder="https://aria-cuddle-relay.xiexy2hi.workers.dev" />
         <button class="btn accent" id="createInvite">生成邀请</button>
       </div>
-      <div class="hint">完整邀请可直接复制给对方，30 分钟有效；过期后可重新生成</div>
-      <textarea id="inviteOut" rows="3" readonly placeholder="邀请文本会显示在这里"></textarea>
-      <div class="relay-actions"><button class="btn" id="copyInvite">复制完整邀请</button></div>
-      <label for="inviteIn">粘贴完整邀请或配对码</label>
-      <textarea id="inviteIn" rows="3" placeholder="粘贴对方发来的完整邀请，也可以只粘贴配对码"></textarea>
-      <div class="hint">自定义 Worker 时请粘贴完整邀请；单独配对码使用上方默认地址</div>
+      <label for="inviteOut">配对码与完整邀请</label>
+      <div class="hint" id="inviteCopyHint">请完整复制下方邀请（含标题、中继地址和配对码），无需删除任何文字。邀请 30 分钟内有效。</div>
+      <textarea id="inviteOut" rows="3" readonly aria-describedby="inviteCopyHint" placeholder="生成后，完整邀请会显示在这里"></textarea>
+      <div class="relay-status" id="cuddleStatus" aria-live="polite"></div>
+      <div class="relay-actions">
+        <button class="btn" id="copyInvite">复制完整邀请</button>
+        <span class="hint" id="inviteCopyStatus" aria-live="polite"></span>
+      </div>
+      <label for="inviteIn">粘贴对方发来的完整邀请</label>
+      <textarea id="inviteIn" rows="3" placeholder="原样粘贴完整邀请，无需删除任何文字"></textarea>
+      <div class="hint">仅有配对码时也可直接粘贴，将使用上方的中继地址。</div>
       <div class="relay-actions">
         <button class="btn accent" id="joinInvite">加入配对</button>
         <button class="btn" id="unlinkCuddle">解除配对</button>
       </div>
-      <div class="relay-status" id="cuddleStatus" aria-live="polite"></div>
       <label for="licenseCode">免费体验与永久解锁</label>
       <div class="license-line">
         <input id="licenseCode" type="text" autocomplete="off" spellcheck="false" placeholder="输入永久解锁码" />
@@ -261,7 +265,11 @@
     const inviteActive = !!relay.inviteText && (!inviteExpiry || inviteExpiry > Date.now());
     $('#copyInvite').disabled = !inviteActive;
     if (relay.relayUrl && document.activeElement !== $('#relayUrl')) $('#relayUrl').value = relay.relayUrl;
-    if (document.activeElement !== $('#inviteOut')) $('#inviteOut').value = inviteActive ? relay.inviteText : '';
+    const inviteText = inviteActive ? relay.inviteText : '';
+    if ($('#inviteOut').value !== inviteText) {
+      $('#inviteOut').value = inviteText;
+      $('#inviteCopyStatus').textContent = '';
+    }
     const expiryLabel = inviteExpiry > 0 ? new Date(inviteExpiry).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
     let relayMessage;
     if (!relay.paired) {
@@ -343,6 +351,7 @@
 
   $('#createInvite').addEventListener('click', async () => {
     $('#createInvite').disabled = true;
+    $('#inviteCopyStatus').textContent = '';
     $('#cuddleStatus').textContent = '正在创建配对邀请…';
     try {
       const result = await window.pet.createCuddleInvite($('#relayUrl').value);
@@ -358,9 +367,9 @@
     if (!$('#inviteOut').value || $('#copyInvite').disabled) return;
     try {
       await window.pet.copyText($('#inviteOut').value);
-      $('#cuddleStatus').textContent = '邀请已复制，可以发给对方。';
+      $('#inviteCopyStatus').textContent = '已完整复制，可直接发给对方。';
     } catch (error) {
-      $('#cuddleStatus').textContent = error.message || '复制失败';
+      $('#inviteCopyStatus').textContent = error.message || '复制失败';
     }
   });
   $('#joinInvite').addEventListener('click', async () => {
@@ -382,6 +391,7 @@
     try {
       state.relay = await window.pet.unlinkCuddle();
       $('#inviteOut').value = '';
+      $('#inviteCopyStatus').textContent = '';
       $('#inviteIn').value = '';
       render();
     } catch (error) {

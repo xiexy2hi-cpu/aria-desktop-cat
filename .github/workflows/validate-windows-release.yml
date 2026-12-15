@@ -13,6 +13,7 @@ on:
       - main.js
       - preload.js
       - renderer/app.js
+      - renderer/settings.html
       - tests/pet-startup.test.cjs
 permissions:
   contents: read
