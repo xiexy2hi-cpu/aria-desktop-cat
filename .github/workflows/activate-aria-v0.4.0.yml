@@ -1,0 +1,57 @@
+name: Activate verified Aria v0.4.0
+on:
+  push:
+    branches: [release/aria-v0.4.0]
+    paths: [.github/workflows/activate-aria-v0.4.0.yml]
+permissions:
+  contents: read
+concurrency:
+  group: aria-v0.4.0-activation
+  cancel-in-progress: false
+jobs:
+  activate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test rollout with isolated synthetic devices on the official relay
+        env:
+          ARIA_TEST_MODE: production
+        run: node scripts/aria-v040-relay-smoke.mjs
+      - name: Verify the draft assets, then activate as latest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v0.4.0
+          target=23c6fb6048c620a674b50bf0b346ca472cad70aa
+          test "$GH_REPO" = xiexy2hi-cpu/aria-desktop-cat
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v0.3.1
+          test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
+          test "$(gh release view "$tag" --json isPrerelease --jq .isPrerelease)" = false
+          test "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" = "$target"
+          test "$(gh release view "$tag" --json assets --jq '.assets | length')" = 3
+          mkdir -p "${RUNNER_TEMP}/aria-verified"
+          cd "${RUNNER_TEMP}/aria-verified"
+          gh release download "$tag" --pattern 'Aria-DesktopCat-0.4.0-Setup.exe' --pattern 'Aria-DesktopCat-0.4.0-Setup.exe.blockmap' --pattern 'latest.yml'
+          installer=Aria-DesktopCat-0.4.0-Setup.exe
+          test "$(wc -c < "$installer")" -gt 50000000
+          test -s "$installer.blockmap"
+          test -s latest.yml
+          digest="$(openssl dgst -sha512 -binary "$installer" | openssl base64 -A)"
+          grep -qx 'version: 0.4.0' latest.yml
+          grep -qF "$installer" latest.yml
+          grep -qF "$digest" latest.yml
+          gh release edit "$tag" --draft=false --latest
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$target"
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$tag"
+          gh release view "$tag" --json url,isDraft,isPrerelease,assets
