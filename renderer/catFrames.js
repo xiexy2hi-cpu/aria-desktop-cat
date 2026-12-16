@@ -10,6 +10,7 @@ const TEX_SIZE = 512;            // 加载后缩小，省显存（屏幕上只�
 
 const SET = {
   idle: ['sit_1', 'sit_2'],
+  drag: ['drag_1'],
   walk: ['walk_1', 'walk_2', 'walk_3', 'walk_4'],
   sleep: ['sleep_1', 'sleep_2'],
   eat: ['eat_1', 'eat_2', 'eat_3'],
@@ -125,6 +126,8 @@ export function createFramesCat() {
     const plan = brain && brain.pouncePlan;
 
     switch (st) {
+      case 'drag':
+        return 'drag_1';
       case 'walk':
         return SET.walk[Math.floor(t * 4.4) % 4];
       case 'run':
@@ -158,7 +161,7 @@ export function createFramesCat() {
   }
 
   function isIdle(st) {
-    return st !== 'walk' && st !== 'run' && st !== 'sleep' && st !== 'nap' &&
+    return st !== 'drag' && st !== 'walk' && st !== 'run' && st !== 'sleep' && st !== 'nap' &&
       st !== 'eat' && st !== 'groom' && st !== 'stretch' && st !== 'pounce' && st !== 'cuddle';
   }
 
@@ -192,7 +195,12 @@ export function createFramesCat() {
     if (Math.abs(yaw) > 0.18) lastFlip = yaw < 0;
     const cuddleBreath = st === 'cuddle' ? 1 + Math.sin(t * 4.2) * 0.012 : 1;
     quad.scale.set(lastFlip ? -cuddleBreath : cuddleBreath, cuddleBreath, 1);
-    quad.position.y = QUAD_Y + (st === 'cuddle' ? Math.sin(t * 4.2) * 0.006 : 0);
+    const liftRoll = st === 'drag' ? (pose.bodyRoll || 0) : 0;
+    const pivot = WORLD * 0.28; // Upper-body grab pivot, not the image center.
+    quad.rotation.z = liftRoll;
+    quad.position.x = Math.sin(liftRoll) * pivot;
+    quad.position.y = QUAD_Y + pivot * (1 - Math.cos(liftRoll)) +
+      (st === 'cuddle' ? Math.sin(t * 4.2) * 0.006 : 0);
 
     // 影子
     const wide = st === 'sleep' || st === 'nap' || st === 'eat' || st === 'pounce' || st === 'stretch';

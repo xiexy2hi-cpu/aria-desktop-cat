@@ -89,9 +89,8 @@ function setInteractive(v) {
 }
 
 // ---------------- 输入 ----------------
-let dragging = false;
-let downPt = { x: 0, y: 0 };
-let grabOffset = 0;
+let grab = null;
+const DRAG_THRESHOLD = 6;
 let lastCuddleSentAt = 0;
 
 function sendLocalCuddle() {
@@ -101,12 +100,18 @@ function sendLocalCuddle() {
   window.pet?.sendCuddle?.();
 }
 
+function moveGrab(e) {
+  if (!grab.moved && Math.hypot(e.clientX - grab.px, e.clientY - grab.py) < DRAG_THRESHOLD) return;
+  grab.moved = true;
+  const w = screenToWorld(e.clientX, e.clientY);
+  brain.x = Math.max(-brain.bounds, Math.min(brain.bounds, w.x + grab.offsetX));
+  brain.y = Math.max(0, w.y + grab.offsetY);
+}
+
 window.addEventListener('pointermove', (e) => {
-  if (dragging) {
-    const w = screenToWorld(e.clientX, e.clientY);
-    brain.x = Math.max(-brain.bounds, Math.min(brain.bounds, w.x + grabOffset));
-    brain.y = Math.max(0, w.y);
-    brain.state = 'drag';
+  if (grab) {
+    if (grab.id !== e.pointerId) return;
+    moveGrab(e);
     setInteractive(true);
     return;
   }
@@ -114,33 +119,39 @@ window.addEventListener('pointermove', (e) => {
 });
 
 window.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
-  if (!catHit(e.clientX, e.clientY)) return;
-  dragging = true;
-  downPt = { x: e.clientX, y: e.clientY };
-  grabOffset = cat.root.position.x - screenToWorld(e.clientX, e.clientY).x;
-  brain.dragging = true;
-  brain.dragYaw = 0.15;
-  brain.state = 'drag';
+  if (grab || e.button !== 0 || !catHit(e.clientX, e.clientY)) return;
+  const w = screenToWorld(e.clientX, e.clientY);
+  grab = {
+    id: e.pointerId, px: e.clientX, py: e.clientY, moved: false,
+    offsetX: cat.root.position.x - w.x,
+    offsetY: cat.root.position.y - w.y,
+  };
+  brain.beginDrag();
   setInteractive(true);
   try {
     e.target.setPointerCapture?.(e.pointerId);
   } catch {}
 });
 
-window.addEventListener('pointerup', (e) => {
-  if (!dragging) return;
-  dragging = false;
-  const moved = Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y);
-  if (moved < 6) {
+function endGrab(e, cancelled = false) {
+  if (!grab || (e.pointerId != null && grab.id !== e.pointerId)) return;
+  if (!cancelled) moveGrab(e);
+  const moved = grab.moved;
+  grab = null;
+  if (!cancelled && !moved) {
     brain.dragging = false;
     brain.pet();
     sendLocalCuddle();
   } else {
     brain.drop();
   }
-  setInteractive(catHit(e.clientX, e.clientY));
-});
+  setInteractive(!cancelled && catHit(e.clientX, e.clientY));
+}
+
+window.addEventListener('pointerup', (e) => endGrab(e));
+window.addEventListener('pointercancel', (e) => endGrab(e, true));
+window.addEventListener('lostpointercapture', (e) => endGrab(e, true));
+window.addEventListener('blur', (e) => endGrab(e, true));
 
 window.addEventListener('dblclick', (e) => {
   if (catHit(e.clientX, e.clientY)) brain.cuddle();
@@ -148,11 +159,11 @@ window.addEventListener('dblclick', (e) => {
 
 // 鼠标离开窗口时兜底恢复穿透
 window.addEventListener('pointerleave', () => {
-  if (!dragging) setInteractive(false);
+  if (!grab) setInteractive(false);
 });
 setInterval(() => {
   if (!interactive) return;
-  if (dragging) return;
+  if (grab) return;
   setInteractive(false);
 }, 4000);
 

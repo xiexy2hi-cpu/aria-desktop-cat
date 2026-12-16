@@ -260,7 +260,7 @@ export class PetBrain {
       this.stepDrag(dt, time);
     } else {
       this.stateT += dt;
-      if (this.stateT >= this.duration && this.state !== 'sleep') {
+      if (this.stateT >= this.duration && this.state !== 'sleep' && this.state !== 'fall') {
         this.pick(now);
       }
       if (this.silent && this.state !== 'sleep' && !remoteWakeActive) this.setState('sleep', 1e6);
@@ -272,22 +272,26 @@ export class PetBrain {
   }
 
   // ---------------- 拖拽 / 下落
-  stepDrag(dt, time) {
+  beginDrag() {
+    this.dragging = true;
+    this.state = 'drag';
+    this.dragLastX = this.x;
+    this.dragRoll = 0;
+    this.dragTime = 0;
+  }
+
+  stepDrag(dt) {
     Object.assign(this.pose, DEFAULT_POSE);
     this.pose.x = this.x;
     this.pose.y = this.y;
-    this.pose.yaw = this.dragYaw ?? 0.15;
-    this.pose.bodyPitch = 0.1;
-    this.pose.bodyRoll = Math.sin(time * 14) * 0.09;
-    this.pose.legFL = -0.55 + Math.sin(time * 9) * 0.15;
-    this.pose.legFR = -0.7 + Math.sin(time * 9 + 1) * 0.15;
-    this.pose.legHL = 0.5;
-    this.pose.kneeHL = -0.5;
-    this.pose.legHR = 0.4;
-    this.pose.kneeHR = -0.4;
-    this.pose.eyeOpen = 0.55;
-    this.pose.tailCurl = 0.55;
-    this.pose.tailLift = 0.35;
+    this.pose.yaw = 0; // Keep the last facing while lifted.
+    const vx = (this.x - this.dragLastX) / Math.max(dt, 1 / 120);
+    this.dragLastX = this.x;
+    this.dragTime += dt;
+    // Feet trail the grab point; ease the lean through reversals.
+    const targetRoll = Math.max(-0.34, Math.min(0.34, -vx * 0.030));
+    this.dragRoll += (targetRoll - this.dragRoll) * (1 - Math.exp(-dt * 19));
+    this.pose.bodyRoll = this.dragRoll + Math.sin(this.dragTime * 8) * 0.025;
   }
 
   drop() {
@@ -302,7 +306,7 @@ export class PetBrain {
     this.y += this.vy * dt;
     if (this.y <= 0) {
       this.y = 0;
-      this.squashT = 0.28;
+      this.pose.y = 0;
       this.onSound?.('thud');
       this.state = 'sit';
       this.stateT = 0;
@@ -326,12 +330,6 @@ export class PetBrain {
     Object.assign(P, DEFAULT_POSE);
     P.x = this.x;
     P.y = this.y;
-
-    // 落地挤压的回弹
-    if (this.squashT > 0) {
-      this.squashT -= dt;
-      P.squashY = 0.86;
-    }
 
     const gaze = this.gazePose();
 

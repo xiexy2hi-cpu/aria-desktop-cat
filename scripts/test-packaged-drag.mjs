@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { setTimeout as wait } from 'node:timers/promises';
+
+const port = process.env.CDP_PORT || 9241;
+async function until(fn, label, ms = 8000) {
+  const end = Date.now() + ms;
+  let result;
+  let failure;
+  while (Date.now() < end) {
+    try { result = await fn(); if (result) return result; } catch (e) { failure = e; }
+    await wait(35);
+  }
+  throw new Error(label + (failure ? ': ' + failure.message : ''));
+}
+const target = await until(async () => {
+  const pages = await (await fetch('http://127.0.0.1:' + port + '/json')).json();
+  return pages.find(p => p.type === 'page' && p.url.endsWith('/renderer/index.html'));
+}, 'Packaged pet window not found', 25000);
+
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((resolve, reject) => {
+  ws.addEventListener('open', resolve, { once: true });
+  ws.addEventListener('error', reject, { once: true });
+});
+let id = 0;
+const pending = new Map();
+ws.addEventListener('message', (e) => {
+  const packet = JSON.parse(e.data);
+  const entry = pending.get(packet.id);
+  if (!entry) return;
+  pending.delete(packet.id);
+  clearTimeout(entry.timer);
+  if (packet.error) entry.reject(new Error(JSON.stringify(packet.error)));
+  else entry.resolve(packet.result);
+});
+function call(method, params) {
+  return new Promise((resolve, reject) => {
+    const key = ++id;
+    const timer = setTimeout(() => {
+      pending.delete(key);
+      reject(new Error(method + ' timed out'));
+    }, 3500);
+    pending.set(key, {resolve, reject, timer});
+    ws.send(JSON.stringify({id:key, method, params}));
+  });
+}
+async function evaluate(expression) {
+  const r = await call('Runtime.evaluate', {expression, returnByValue:true});
+  if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
+  return r.result.value;
+}
+const mouse = (type, x, y, held) => call('Input.dispatchMouseEvent', {
+  type, x, y, buttons: held ? 1 : 0,
+  button: type === 'mouseMoved' ? 'none' : 'left',
+  clickCount: type === 'mouseMoved' ? 0 : 1,
+});
+const inspect = () => evaluate(`(() => {
+  const {brain,cat} = __pet;
+  return {
+    state:brain.state, x:cat.root.position.x, y:cat.root.position.y, roll: cat.quad.rotation.z,
+    sprite:Object.entries(cat.debug.tex).find(([,t])=>t===cat.quad.material.map)?.[0],
+    scale:cat.quad.scale.y,
+  };
+})()`);
+try {
+  await until(() => evaluate('window.__pet?.cat.ready && Boolean(window.__pet?.cat.debug.tex.drag_1)'), 'Drag sprite did not load');
+  const {x,y} = await evaluate(`(() => {
+    const {brain,cat,camera} = __pet;
+    brain.tonightAwake=true; brain.x=0; brain.y=0; brain.setState('sit', 120);
+    const point=cat.root.position.clone().set(0,.62,0).project(camera);
+    return {x:Math.round((point.x*.5+.5)*innerWidth), y:Math.round((.5-point.y*.5)*innerHeight)};
+  })()`);
+  await mouse('mouseMoved', x, y, false);
+  await mouse('mousePressed', x, y, true);
+  await until(async () => { const s=await inspect(); return s.state==='drag' && s.sprite==='drag_1'; }, 'Mouse down did not render lifted pose');
+  await mouse('mouseMoved', x + 105, y - 170, true);
+  const right=await until(async () => { const s=await inspect(); return s.x > 1 && s.y > 1 && s.roll < -0.009 && s; }, 'Right drag did not follow and lean');
+  await mouse('mouseMoved', x - 105, y - 170, true);
+  const left=await until(async () => { const s=await inspect(); return s.x < -1 && s.y > 1 && s.roll > 0.009 && s; }, 'Left drag did not follow and lean');
+  await mouse('mouseReleased', x - 105, y - 170, false);
+  const fall=await until(async () => { const s=await inspect(); return s.state==='fall' && s.sprite==='pounce_2' && s; }, 'Mouse release did not render falling frame');
+  const landed=await until(async () => { const s=await inspect(); return s.state==='sit' && s.y===0 && s; },'Cat did not return to desktop');
+  assert.equal(landed.roll,0); assert.equal(landed.scale,1);
+  for(let i=0;i<5;i++){ await wait(35); const s=await inspect(); assert.equal(s.y,0); assert.equal(s.scale,1); }
+  console.log(JSON.stringify({right,left,fall,landed},null,2));
+} finally {
+  ws.close();
+}

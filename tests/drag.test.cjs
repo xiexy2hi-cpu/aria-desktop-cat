@@ -1,0 +1,74 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const load = p => fs.readFileSync(require('node:path').join(__dirname, '..', p), 'utf8').replace(/\r/g, '');
+
+function setup() {
+  const app = load('renderer/app.js');
+  const behavior = load('renderer/behavior.js');
+  const frames = load('renderer/catFrames.js');
+  const events = new Map(), sounds = [];
+  const vec = () => ({set() {}});
+  let sent = 0, pet = 0, frame;
+  const c = vm.createContext({DEFAULT_POSE: {}, console});
+  vm.runInContext(behavior.replace(/^import .*;$/gm, '').replaceAll('export ', '') + '\nthis.Brain = PetBrain', c);
+  const brain = Object.assign(Object.create(c.Brain.prototype), {
+    pose: {}, x: 0, y: 0, bounds: 8, pet: () => pet++, onSound: s => sounds.push(s),
+  });
+  Object.assign(c, {
+    brain, window: {addEventListener: (k, f) => events.set(k, f)}, catHit: () => true,
+    screenToWorld: (x, y) => ({x: x / 66, y: (400 - y) / 66}),
+    cat: {root: {position: {x: 0, y: 0}}},
+    setInteractive() {}, sendLocalCuddle: () => sent++,
+    pose: brain.pose, ready: true, blinkEnabled: false, blinking: 0, lastFlip: false, QUAD_Y: 0,
+    WORLD: 1.62, setFrame: f => frame = f, root: {position: vec()},
+    quad: {scale: vec(), position: {}, rotation: {}},
+    shadow: {position: vec(), scale: vec(), material: {}},
+  });
+  vm.runInContext(app.slice(app.indexOf('let grab = null;'), app.indexOf('let lastCuddleSentAt')) +
+    app.slice(app.indexOf('function moveGrab'), app.indexOf("window.addEventListener('dblclick'")), c);
+  vm.runInContext(frames.slice(frames.indexOf('  function chooseFrame'), frames.indexOf('  return {\n    root,\n    shadow')), c);
+  const fire = (kind, x, y, id = 1) => events.get(kind)({pointerId:id, button:0, clientX:x, clientY:y, target:{setPointerCapture(){}}});
+  return {fire, brain, c, sounds, render: () => { c.applyPose(1/60, 1); return frame; }, counts: () => ({sent,pet})};
+}
+test('packaged renderer path lifts, follows both directions, and falls without rebound', () => {
+  const {fire, brain, c, render, sounds, counts} = setup();
+  fire('pointerdown', 0, 365);
+  assert.equal(render(), 'drag_1');
+  fire('pointermove', 90, 245);
+  brain.stepDrag(1/60);
+  assert.ok(Math.abs(brain.y - 120/66) < 1e-8); // The mouse does not snap to the cat's feet.
+  assert.equal(render(), 'drag_1');
+  assert.ok(c.quad.rotation.z < -0.04);
+  fire('pointermove', -90, 245);
+  for (let i=0; i<2; i++) brain.stepDrag(1/60);
+  assert.ok(brain.x < 0);
+  assert.equal(render(), 'drag_1');
+  assert.ok(c.quad.rotation.z > 0.02);
+  fire('pointerup', -90, 245);
+  assert.equal(render(), 'pounce_2');
+  assert.equal(c.quad.rotation.z, 0);
+  for (let i=0; i<120 && brain.state==='fall'; i++) brain.stepFall(1/60);
+  assert.equal(brain.y, 0);
+  assert.equal(brain.pose.y, 0);
+  assert.equal(render(), 'sit_1');
+  assert.equal(brain.squashT, undefined);
+  assert.deepEqual(sounds, ['thud']);
+  assert.deepEqual(counts(), {sent:0, pet:0});
+});
+test('returning to the starting point and cancellation do not send a touch; a regular click still does', () => {
+  const {fire, brain, counts} = setup();
+  fire('pointerdown', 0, 365);
+  fire('pointermove', 60, 365);
+  fire('pointermove', 0, 365);
+  fire('pointerup', 0, 365);
+  assert.equal(brain.state, 'fall');
+  assert.deepEqual(counts(), {sent:0,pet:0});
+  fire('pointerdown', 0, 365);
+  fire('pointercancel', 0, 365);
+  assert.equal(brain.dragging, false);
+  fire('pointerdown', 0, 365);
+  fire('pointerup', 2, 366);
+  assert.deepEqual(counts(), {sent:1,pet:1});
+});

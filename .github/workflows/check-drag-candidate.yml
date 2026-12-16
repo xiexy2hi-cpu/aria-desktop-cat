@@ -1,0 +1,45 @@
+name: Validate Aria drag animation
+on:
+  push:
+    branches: [test/aria-drag-animation]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Run regression tests
+        shell: pwsh
+        run: node --test tests/pet-startup.test.cjs tests/drag.test.cjs
+      - run: npm ci
+      - run: npm run dist -- --publish never
+      - name: Drive the installed pet from pointer input
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'AriaDragQA'
+          $file = Get-ChildItem -Path 'dist/Aria-*-Setup.exe' | Select-Object -First 1
+          if (!$file) { throw 'Installer not found' }
+          $setup = Start-Process -FilePath $file.FullName -ArgumentList '/S', "/D=$install" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer failed: $($setup.ExitCode)" }
+          $profile = Join-Path $env:RUNNER_TEMP 'AriaDragProfile'
+          $process = Start-Process -FilePath (Join-Path $install 'Aria.exe') -ArgumentList '--aria-pair-test', ('--user-data-dir="{0}"' -f $profile), '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9241' -PassThru
+          try {
+            node scripts/test-packaged-drag.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Packaged drag playback failed' }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aria-drag-Windows-candidate
+          path: dist/Aria-*-Setup.exe
+          if-no-files-found: error
+          retention-days: 7
