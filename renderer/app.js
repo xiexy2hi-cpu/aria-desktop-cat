@@ -72,7 +72,10 @@ function layout() {
 
 function layoutNest() {
   nestAt = nestWorld(nestAnchor, brain.bounds, innerHeight, ppu);
-  petLayer.position.y = nestAt?.y || 0;
+  // Give the raised bed's front wall room below the cat's feet at the taskbar.
+  const base = Math.max(4, innerHeight * 0.006);
+  const bedClearance = Math.max(0, Math.ceil(ppu * 0.45) * 0.25 + 2 - base);
+  petLayer.position.y = nestAt ? Math.max(nestAt.y, bedClearance / ppu) : 0;
   const pad = document.getElementById('desktop-nest');
   if (!pad) return;
   pad.hidden = !nestAt;
@@ -80,8 +83,8 @@ function layoutNest() {
     const p = worldToScreen(nestAt.x, 0);
     pad.style.left = p.x + 'px';
     pad.style.top = p.y + 'px';
-    pad.style.width = Math.ceil(ppu * 1.7) + 'px';
-    pad.style.height = Math.ceil(ppu * 0.33) + 'px';
+    pad.style.width = Math.ceil(ppu * 1.78) + 'px';
+    pad.style.height = Math.ceil(ppu * 0.45) + 'px';
   }
 }
 
@@ -168,10 +171,11 @@ function tickDesktopPhone() {
     // it follows the cat so pairing is discoverable on the first launch.
     const pt = nestAt ? worldToScreen(nestAt.x, 0.25)
       : worldToScreen(cat.root.position.x, cat.root.position.y + .37);
-    const gap = (nestAt ? .94 : .73) * ppu;
-    const dx = pt.x + gap + 39 < innerWidth ? gap : -gap - 31;
-    phone.style.left = Math.round(Math.max(6, Math.min(innerWidth - 37, pt.x + dx))) + 'px';
-    phone.style.top = Math.round(Math.max(6, Math.min(innerHeight - 37, pt.y - 18))) + 'px';
+    const gap = (nestAt ? .96 : .73) * ppu;
+    const { offsetWidth: width, offsetHeight: height } = phone;
+    const dx = pt.x + gap + width + 6 < innerWidth ? gap : -gap - width;
+    phone.style.left = Math.round(Math.max(6, Math.min(innerWidth - width - 6, pt.x + dx))) + 'px';
+    phone.style.top = Math.round(Math.max(6, Math.min(innerHeight - height - 2, pt.y - height / 2))) + 'px';
   }
   if (speechUntil && performance.now() >= speechUntil) {
     phoneSpeech.hidden = true;
