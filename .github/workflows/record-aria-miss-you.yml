@@ -1,0 +1,90 @@
+name: Aria real sending and receiving footage
+on:
+  push:
+    branches: [test/aria-pair-loopback-e2e]
+permissions:
+  contents: read
+jobs:
+  windows-pair:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      REF_FOR_LOOPBACK: ${{ github.ref }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Confirm production security policy before any test-only changes
+        shell: pwsh
+        run: |
+          $testPaths = Get-ChildItem tests -Filter '*.test.cjs' | ForEach-Object FullName
+          node --test @testPaths
+      - run: npm ci
+      - name: Verify Win32 full-screen detection with a real test window
+        shell: pwsh
+        run: |
+          $electron = Join-Path (Get-Location) 'node_modules/electron/dist/electron.exe'
+          $script = Join-Path (Get-Location) 'scripts/test-native-fullscreen.cjs'
+          $env:ELECTRON_ENABLE_LOGGING = '1'
+          $job = Start-Process -FilePath $electron -ArgumentList ('"{0}"' -f $script) -Wait -PassThru
+          if ($job.ExitCode -ne 0) { throw "Native fullscreen smoke failed: $($job.ExitCode)" }
+      - name: Build isolated test installer
+        shell: pwsh
+        run: |
+          node scripts/prepare-loopback-e2e.mjs
+          if ($LASTEXITCODE -ne 0) { throw "Isolated build patch failed" }
+          npm run dist -- --publish never
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+      - name: Install Wrangler for local Worker execution only
+        shell: pwsh
+        run: |
+          $tool = Join-Path $env:RUNNER_TEMP 'AriaWrangler'
+          npm install --prefix $tool --registry https://registry.npmjs.org wrangler@4.173.1
+          if ($LASTEXITCODE -ne 0) { throw 'Wrangler setup failed' }
+      - name: Pair and exercise two installed Windows clients
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'AriaLoopbackOnly'
+          $file = Get-ChildItem -Path 'dist/Aria-*-Setup.exe' | Select-Object -First 1
+          if (!$file) { throw 'Installer not found' }
+          $setup = Start-Process -FilePath $file.FullName -ArgumentList '/S', "/D=$install" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer failed: $($setup.ExitCode)" }
+          $tool = Join-Path $env:RUNNER_TEMP 'AriaWrangler/node_modules/wrangler/bin/wrangler.js'
+          $workerLog = Join-Path $env:RUNNER_TEMP 'aria-worker-stdout.txt'
+          $workerErr = Join-Path $env:RUNNER_TEMP 'aria-worker-stderr.txt'
+          $state = Join-Path $env:RUNNER_TEMP 'AriaWorkerOnly'
+          $worker = Start-Process node -ArgumentList ('"{0}"' -f $tool), 'dev', '--local', '--ip', '127.0.0.1', '--port', '8791', '--config', 'cloudflare/wrangler-e2e.toml', '--persist-to', ('"{0}"' -f $state) -RedirectStandardOutput $workerLog -RedirectStandardError $workerErr -WindowStyle Hidden -PassThru
+          $clientA = $null
+          $clientB = $null
+          try {
+            $ready = $false
+            for ($n=0; $n -lt 50 -and !$ready; $n++) {
+              try { $ready = (Invoke-RestMethod http://127.0.0.1:8791/health -TimeoutSec 1).ok } catch { Start-Sleep -Milliseconds 300 }
+            }
+            if (!$ready) { Get-Content $workerLog,$workerErr; throw 'Local Worker did not become healthy' }
+            $env:ARIA_DEBUG_SETTINGS = '1'
+            $exe = Join-Path $install 'Aria.exe'
+            $profileA = Join-Path $env:RUNNER_TEMP 'AriaLoopbackProfileA'
+            $profileB = Join-Path $env:RUNNER_TEMP 'AriaLoopbackProfileB'
+            $clientA = Start-Process -FilePath $exe -ArgumentList '--aria-pair-test', ('--user-data-dir="{0}"' -f $profileA), '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9251' -PassThru
+            $clientB = Start-Process -FilePath $exe -ArgumentList '--aria-pair-test', ('--user-data-dir="{0}"' -f $profileB), '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9252' -PassThru
+            node scripts/record-aria-miss-you.mjs
+            if ($LASTEXITCODE -ne 0) { Get-Content $workerLog,$workerErr; throw 'Two-client end-to-end test failed' }
+          } finally {
+            foreach ($process in @($clientA,$clientB,$worker)) {
+              if ($null -ne $process -and !$process.HasExited) { Stop-Process -Id $process.Id -Force }
+            }
+          }
+      - name: Save evidence, never the loopback installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aria-live-miss-you-footage
+          path: |
+            stills/
+          if-no-files-found: error
+          retention-days: 7
