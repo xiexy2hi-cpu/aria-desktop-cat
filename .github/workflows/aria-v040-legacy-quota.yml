@@ -1,0 +1,21 @@
+name: Verify Aria 0.4.0 legacy compatibility and quota
+on:
+  push:
+    branches: [test/aria-v040-legacy-quota]
+    paths: [.github/workflows/aria-v040-legacy-quota.yml, aria-release-check.mjs]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --ignore-scripts --package-lock=false wrangler@4.173.1
+      - name: Exercise the exact Worker candidate on isolated test data
+        run: node aria-release-check.mjs
