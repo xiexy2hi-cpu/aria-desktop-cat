@@ -1,0 +1,185 @@
+name: Build and stage Aria v0.4.0
+on:
+  push:
+    branches: [release/aria-v0.4.0]
+    paths: [.github/workflows/publish-aria-v0.4.0.yml]
+permissions:
+  contents: read
+concurrency:
+  group: publish-aria-v0.4.0
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 23c6fb6048c620a674b50bf0b346ca472cad70aa
+          persist-credentials: false
+      - name: Confirm exact reviewed source
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne '23c6fb6048c620a674b50bf0b346ca472cad70aa') { throw 'Wrong source commit' }
+          if ((Get-Content package.json -Raw | ConvertFrom-Json).version -ne '0.4.0') { throw 'Wrong release version' }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - shell: pwsh
+        run: |
+          $testPaths = Get-ChildItem tests -Filter '*.test.cjs' | ForEach-Object FullName
+          node --test @testPaths
+      - run: npm ci
+      - run: npm run dist -- --publish never
+      - name: Verify the Windows installer and update files
+        shell: pwsh
+        run: |
+          $manifest = Get-Content package.json -Raw | ConvertFrom-Json
+          $version = $manifest.version
+          if ($version -notmatch '^\d+\.\d+\.\d+([.+-][0-9A-Za-z.-]+)?$') { throw "Invalid package version: $version" }
+          $name = "Aria-DesktopCat-$version-Setup.exe"
+          $installer = Get-Item "dist/$name" -ErrorAction Stop
+          $blockmap = Get-Item "dist/$name.blockmap" -ErrorAction Stop
+          $metadata = Get-Content 'dist/latest.yml' -Raw -ErrorAction Stop
+          $hash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash $installer -Algorithm SHA512).Hash))
+          $versionPattern = '(?m)^version:\s*' + [regex]::Escape($version) + '\s*$'
+          if ($installer.Length -lt 50000000 -or $blockmap.Length -eq 0 -or $metadata -notmatch $versionPattern -or -not $metadata.Contains($name) -or -not $metadata.Contains($hash)) {
+            throw 'Incomplete artifact or update manifest mismatch'
+          }
+          "ARIA_VERSION=$version" >> $env:GITHUB_ENV
+          "ARIA_INSTALLER=$($installer.FullName)" >> $env:GITHUB_ENV
+      - name: Smoke-test Windows installation and a separate test instance
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'AriaInstall'
+          $old = Join-Path $env:RUNNER_TEMP 'Aria-DesktopCat-0.3.1-Setup.exe'
+          curl.exe --fail --silent --show-error --retry 3 --location 'https://github.com/xiexy2hi-cpu/aria-desktop-cat/releases/download/v0.3.1/Aria-DesktopCat-0.3.1-Setup.exe' --output $old
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download released 0.3.1' }
+          if ((Get-FileHash $old -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'b6a34050421d81e404903a38dad84889b8d303780683033dd9c4f12599a024a1') { throw 'Released 0.3.1 checksum mismatch' }
+          $oldSetup = Start-Process -FilePath $old -ArgumentList '/S', "/D=$install" -Wait -PassThru
+          if ($oldSetup.ExitCode -ne 0) { throw "Previous installer exited with code $($oldSetup.ExitCode)" }
+          $previous = Get-Item (Join-Path $install 'Aria.exe') -ErrorAction Stop
+          if ($previous.VersionInfo.ProductVersion -notmatch '^0\.3\.1(?:$|[.+-])') { throw '0.3.1 was not installed before the upgrade' }
+          $setup = Start-Process -FilePath $env:ARIA_INSTALLER -ArgumentList '/S', "/D=$install" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Setup exited with code $($setup.ExitCode)" }
+          $app = Get-Item (Join-Path $install 'Aria.exe') -ErrorAction Stop
+          $expectedVersion = '^' + [regex]::Escape($env:ARIA_VERSION) + '(?:$|[.+-])'
+          if ($app.VersionInfo.ProductVersion -notmatch $expectedVersion) { throw 'Installed version does not match package.json' }
+          $primaryProfile = Join-Path $env:RUNNER_TEMP 'AriaManualLaunch'
+          $process = Start-Process -FilePath $app.FullName -ArgumentList @('--remote-debugging-port=9222', ('--user-data-dir="{0}"' -f $primaryProfile)) -PassThru
+          $secondary = $null
+          try {
+            Start-Sleep -Seconds 5
+            if ($process.HasExited) { throw "Aria exited during startup: $($process.ExitCode)" }
+            @'
+          const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          const expected = '当前版本：v' + process.env.ARIA_VERSION;
+          let last = 'No Chromium target yet';
+          for (let attempt = 0; attempt < 25; attempt++) {
+            try {
+              const targets = await (await fetch('http://127.0.0.1:9222/json/list', {signal: AbortSignal.timeout(1500)})).json();
+              const target = targets.find((row) => row.type === 'page' && /\/renderer\/settings\.html(?:$|[?#])/.test(row.url));
+              if (!target) throw new Error('Settings target not found; open URLs: ' + targets.map(row => row.url).join(', '));
+              const label = await new Promise((resolve, reject) => {
+                const ws = new WebSocket(target.webSocketDebuggerUrl);
+                const timer = setTimeout(() => { ws.close(); reject(new Error('Settings document did not answer')); }, 2500);
+                ws.addEventListener('open', () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: "document.querySelector('#ver')?.textContent", returnByValue: true } })));
+                ws.addEventListener('message', (event) => {
+                  const message = JSON.parse(event.data);
+                  if (message.id !== 1) return;
+                  clearTimeout(timer);
+                  ws.close();
+                  resolve(message.result?.result?.value);
+                });
+                ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('Could not read settings document')); });
+              });
+              if (label !== expected) throw new Error('Unexpected settings label: ' + label);
+              console.log('Manual launch opened the installed settings: ' + label);
+              process.exit(0);
+            } catch (err) { last = String(err); await sleep(800); }
+          }
+          throw new Error(last);
+          '@ | Set-Content -Encoding utf8 check-aria-settings.mjs
+            node check-aria-settings.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Manual launch did not display the expected version in settings' }
+            $profile = Join-Path $env:RUNNER_TEMP 'AriaPairTestB'
+            $secondary = Start-Process -FilePath $app.FullName -ArgumentList ('--user-data-dir="{0}"' -f $profile) -PassThru
+            Start-Sleep -Seconds 8
+            if ($secondary.HasExited) { throw "The second Aria instance did not stay open: $($secondary.ExitCode)" }
+            if ($process.HasExited -or -not (Test-Path $profile -PathType Container)) { throw 'Independent test profile did not start' }
+          } finally {
+            if ($null -ne $secondary -and -not $secondary.HasExited) { Stop-Process -Id $secondary.Id -Force }
+            if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-v0.4.0-release-files
+          retention-days: 3
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            dist/Aria-DesktopCat-0.4.0-Setup.exe
+            dist/Aria-DesktopCat-0.4.0-Setup.exe.blockmap
+            dist/latest.yml
+
+  stage:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aria-v0.4.0-release-files
+          path: verified
+      - name: Stage the verified release without publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=v0.4.0
+          target=23c6fb6048c620a674b50bf0b346ca472cad70aa
+          test "$GH_REPO" = 'xiexy2hi-cpu/aria-desktop-cat'
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = 'v0.3.1'
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo 'Release already exists; inspect it instead of overwriting assets.'
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo 'Tag already exists; inspect it instead of changing its target.'
+            exit 1
+          fi
+          cd verified
+          installer=Aria-DesktopCat-0.4.0-Setup.exe
+          blockmap="$installer.blockmap"
+          manifest=latest.yml
+          for asset in "$installer" "$blockmap" "$manifest"; do test -s "$asset"; done
+          test "$(wc -c < "$installer")" -gt 50000000
+          decoded_sha="$(openssl dgst -sha512 -binary "$installer" | openssl base64 -A)"
+          grep -qx 'version: 0.4.0' "$manifest"
+          grep -qF "$installer" "$manifest"
+          grep -qF "$decoded_sha" "$manifest"
+          cat > notes.md <<'NOTES'
+          ## Aria 0.4.0
+          - **猫窝旁的电话**：点一下就生成并复制完整配对邀请，不必打开设置；配对后电话自动收起。
+          - **三个贴贴暗号**：想你、加油、晚安，各有不同的猫咪动画。
+          - **贴贴状态更清楚**：新版本之间，对方的猫真正开始播放才会显示「TA 已收到」；双方各有一次不扣次数的试贴。
+          - **桌面猫窝**：把 Aria 拖到屏幕边缘可安置猫窝，重启后保留；进入全屏自动让出桌面，退出后恢复。
+          - **拖动动画**：提起 Aria 时会随鼠标左右摆动，松手落下，不回弹。
+
+          新用户下载下方的 `Aria-DesktopCat-0.4.0-Setup.exe`。已经安装的用户可从 Windows 托盘菜单选择「检查更新」。三个贴贴暗号和试贴需要双方升级。
+          NOTES
+          gh release create "$tag" "$installer" "$blockmap" "$manifest" --draft --target "$target" --title 'Aria 小猫咪 0.4.0' --notes-file notes.md
+          for asset in "$installer" "$blockmap" "$manifest"; do
+            actual="$(gh release view "$tag" --json assets --jq ".assets[] | select(.name == \"$asset\") | .size")"
+            test "$actual" = "$(wc -c < "$asset")"
+          done
+          test "$(gh release view "$tag" --json assets --jq '.assets | length')" = 3
+          test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
+          test "$(gh release view "$tag" --json targetCommitish --jq .targetCommitish)" = "$target"
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v0.3.1
+          gh release view "$tag" --json url,isDraft,isPrerelease,assets
