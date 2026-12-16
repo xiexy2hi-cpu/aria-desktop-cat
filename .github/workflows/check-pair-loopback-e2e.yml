@@ -92,6 +92,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Aria-two-client-evidence
-          path: aria-pair-e2e-results.json
+          path: |
+            aria-pair-e2e-results.json
+            aria-phone-invite-ui.png
           if-no-files-found: error
           retention-days: 7

@@ -76,3 +76,52 @@ body {
   border: 1px solid #ca877d;
   background: radial-gradient(ellipse at 45% 30%, #f8d4c5 0%, #d69587 72%);
 }
+
+#pair-phone,
+#pair-phone-speech {
+  position: fixed;
+  z-index: 2;
+}
+#pair-phone {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border: 1px solid #b46c69;
+  border-radius: 50%;
+  padding: 0;
+  background: #ffede3;
+  color: #784445;
+  box-shadow: 0 2px 7px #552d2933;
+  cursor: pointer;
+}
+#pair-phone:hover, #pair-phone:focus-visible { background: #ffd9cc; }
+#pair-phone:disabled { cursor: progress; opacity: .7; }
+#pair-phone[hidden], #pair-phone-speech[hidden] { display: none; }
+#pair-phone svg { pointer-events: none; }
+#pair-phone-speech {
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  padding: 7px 12px;
+  border: 1px solid #c88880;
+  border-radius: 12px;
+  background: #fff7ee;
+  color: #683f41;
+  box-shadow: 0 2px 8px #552d2933;
+  font: 13px/1.4 "Microsoft YaHei", sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#pair-phone-speech::after {
+  content: "";
+  position: absolute;
+  bottom: -4px;
+  left: var(--tail-x, 50%);
+  transform: translateX(-50%) rotate(45deg);
+  width: 6px;
+  height: 6px;
+  background: inherit;
+  border-right: 1px solid #c88880;
+  border-bottom: 1px solid #c88880;
+}

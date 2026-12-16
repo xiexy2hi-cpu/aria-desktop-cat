@@ -1,6 +1,7 @@
 import {strict as assert} from 'node:assert';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
 
 const conns=[];
 async function until(fn,label,ms=12000){
@@ -69,6 +70,41 @@ async function pat(p) {
   await mouse('mousePressed','left',1);
   await mouse('mouseReleased','left',0);
 }
+async function dockLeft(pa) {
+  const points=await pa.eval(`(() => {
+    const {brain,cat,camera}=__pet;
+    brain.x=0;brain.y=0;brain.setState('sit',120);
+    const v=cat.root.position.clone().set(0,.62,0).project(camera);
+    return {fromX:Math.round((v.x*.5+.5)*innerWidth),fromY:Math.round((.5-v.y*.5)*innerHeight),left:12,toY:Math.round(innerHeight*.55)};
+  })()`);
+  await sleep(70);
+  const sendMouse=(type,x,y,held)=>pa.call('Input.dispatchMouseEvent',{type,x,y,buttons:held?1:0,button:type==='mouseMoved'?'none':'left',clickCount:type==='mouseMoved'?0:1});
+  await sendMouse('mouseMoved',points.fromX,points.fromY,false);
+  await sendMouse('mousePressed',points.fromX,points.fromY,true);
+  await sendMouse('mouseMoved',points.left,points.toY,true);
+  await sendMouse('mouseReleased',points.left,points.toY,false);
+  await until(async()=>{
+    const p=await pa.eval('window.pet.getPetSettings()');
+    return p?.nest?.edge==='left' && await pa.eval("document.getElementById('desktop-nest')?.hidden === false");
+  },'Mouse edge drop did not save and display nest');
+}
+async function clickPhone(p) {
+  const {x,y}=await until(()=>p.eval(`(() => {
+    const el=document.getElementById('pair-phone');
+    if(!el || el.hidden || el.disabled) return false;
+    const box=el.getBoundingClientRect();
+    return {x:Math.round(box.x+box.width/2),y:Math.round(box.y+box.height/2)};
+  })()`),'Desktop phone not available');
+  await p.call('Input.dispatchMouseEvent',{type:'mouseMoved',x,y,buttons:0});
+  await p.call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,buttons:1,button:'left',clickCount:1});
+  await p.call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,buttons:0,button:'left',clickCount:1});
+}
+function isolatedWindowsClipboard() {
+  const base64=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+    '[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string](Get-Clipboard -Raw)))'],
+    {encoding:'utf8',timeout:3000}).trim();
+  return Buffer.from(base64,'base64').toString('utf8').replace(/\r\n/g,'\n');
+}
 if (process.argv.includes('--verify-nest-restart')) {
   try {
     const p=await connect(9251,'index');
@@ -87,8 +123,33 @@ try {
   await Promise.all([a,b].map(c=>until(()=>c.eval("Boolean(state?.version)"),'Settings booted')));
   await Promise.all([pa,pb].map(c=>until(()=>c.eval("Boolean(window.__pet?.cat.ready && !window.__pet?.cat.loadError)"),'Cat sprites loaded')));
   for(const c of [a,b]) assert.equal(await c.eval("state.relay.relayUrl"),'http://127.0.0.1:8791');
-  await click(a,'chooseInvite');await click(a,'createInvite');
-  const old=await until(()=>value(a,'inviteOut'),'First invitation');
+  await dockLeft(pa);
+  await until(()=>pa.eval(`(() => {
+    const a=document.getElementById('desktop-nest').getBoundingClientRect();
+    const b=document.getElementById('pair-phone').getBoundingClientRect();
+    return b.width > 0 && Math.abs(b.y+b.height/2-a.y-a.height/2)<55 && Math.abs(b.x-a.x)<260;
+  })()`),'Telephone did not sit by the nest');
+  await clickPhone(pa);
+  await waitText(pa,'pair-phone-speech','配对码已复制好了，喵！');
+  const old=await until(()=>value(a,'inviteOut'),'First invitation from desktop phone');
+  if (isolatedWindowsClipboard() !== old) throw Error('Desktop phone did not copy the entire invitation');
+  await clickPhone(pa);
+  await waitText(pa,'pair-phone-speech','配对码已复制好了，喵！');
+  if (isolatedWindowsClipboard() !== old || await value(a,'inviteOut') !== old) throw Error('Repeated click changed a valid invitation');
+  await pa.call('Emulation.setDefaultBackgroundColorOverride',{color:{r:237,g:243,b:251,a:1}});
+  const clip=await pa.eval(`(() => {
+    const phone=document.getElementById('pair-phone').getBoundingClientRect();
+    const bubble=document.getElementById('pair-phone-speech').getBoundingClientRect();
+    const nest=document.getElementById('desktop-nest').getBoundingClientRect();
+    const x=Math.max(0,Math.floor(Math.min(phone.left,bubble.left,nest.left)-10));
+    const y=Math.max(0,Math.floor(Math.min(phone.top,bubble.top,nest.top)-14));
+    return {x,y,width:Math.min(440,innerWidth-x),height:Math.min(innerHeight-y,Math.ceil(nest.bottom-y+25)),scale:1};
+  })()`);
+  const shot=await pa.call('Page.captureScreenshot',{format:'png',clip});
+  writeFileSync('aria-phone-invite-ui.png',Buffer.from(shot.data,'base64'));
+  await pa.eval("window.pet.setSetting('resetNest',true)");
+  await until(()=>pa.eval("document.getElementById('desktop-nest').hidden"),'Nest did not reset after telephone test');
+  await click(a,'chooseInvite');
   await until(()=>a.eval("!document.getElementById('createInvite').disabled"),'Refresh invitation available');
   await click(a,'createInvite');
   const invite=await until(async()=>{const v=await value(a,'inviteOut');return v&&v!==old?v:false;},'Refreshed invitation');
@@ -98,6 +159,7 @@ try {
   const online=async c=>await c.eval("state.relay?.pairState==='paired' && state.relay?.peerOnline===true && document.getElementById('pairPeerStatus').textContent.includes('在线')");
   await until(async()=>(await online(a))&&(await online(b)),'Both real clients online');
   await Promise.all([usage(a,0),usage(b,0)]);
+  await until(()=>pa.eval("document.getElementById('pair-phone').hidden"),'Phone remained visible after pairing');
   const trials=[];
   for(const [from,to,direction] of [[a,pb,'A → B'],[b,pa,'B → A']]){
     await click(from,'testCuddle');
@@ -133,24 +195,9 @@ try {
   await until(()=>a.eval("state.relay.status==='connected' && !state.relay.peerOnline"),'A detects B closed');
   await sleep(1100);
   await pat(pa);await waitText(pa,'touch-result','TA 不在线，未扣次数');await usage(a,4);
-  const points=await pa.eval(`(() => {
-    const {brain,cat,camera}=__pet;
-    brain.x=0;brain.y=0;brain.setState('sit',120);
-    const v=cat.root.position.clone().set(0,.62,0).project(camera);
-    return {fromX:Math.round((v.x*.5+.5)*innerWidth),fromY:Math.round((.5-v.y*.5)*innerHeight),left:12,toY:Math.round(innerHeight*.55)};
-  })()`);
-  await sleep(70);
-  const sendMouse=(type,x,y,held)=>pa.call('Input.dispatchMouseEvent',{type,x,y,buttons:held?1:0,button:type==='mouseMoved'?'none':'left',clickCount:type==='mouseMoved'?0:1});
-  await sendMouse('mouseMoved',points.fromX,points.fromY,false);
-  await sendMouse('mousePressed',points.fromX,points.fromY,true);
-  await sendMouse('mouseMoved',points.left,points.toY,true);
-  await sendMouse('mouseReleased',points.left,points.toY,false);
-  await until(async()=>{
-    const p=await pa.eval('window.pet.getPetSettings()');
-    return p?.nest?.edge==='left' && await pa.eval("document.getElementById('desktop-nest')?.hidden === false");
-  },'Mouse edge drop did not save and display nest');
+  await dockLeft(pa);
   await usage(a,4); // dragging doesn't send to the other device
-  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',inviteReissueAndCopy:true,expiredInviteRejected:true,bothOnline:true,trials,repeatedTestRejected:true,normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,offline:{used:4,feedback:'TA 不在线，未扣次数'},productionChanged:false};
+  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,bothOnline:true,trials,repeatedTestRejected:true,normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,offline:{used:4,feedback:'TA 不在线，未扣次数'},productionChanged:false};
   writeFileSync('aria-pair-e2e-results.json',JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));
 }finally{for(const c of conns)c.close()}

@@ -143,6 +143,8 @@ contextBridge.exposeInMainWorld('pet', {
   setInteractive: (on) => ipcRenderer.send('interactive', !!on),
   setOpacity: (v) => ipcRenderer.send('opacity', v),
   getSettings: () => ipcRenderer.invoke('get-settings'),
+  getDesktopInviteState: () => ipcRenderer.invoke('desktop-invite-state'),
+  copyDesktopInvite: () => ipcRenderer.invoke('desktop-copy-pair-invite'),
   saveNest: (anchor) => ipcRenderer.send('desktop-nest-place', anchor),
   getPetSettings: () => ipcRenderer.invoke('get-pet-settings'),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),

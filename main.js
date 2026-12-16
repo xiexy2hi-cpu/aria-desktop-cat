@@ -176,6 +176,7 @@ function cuddleSnapshot() {
 
 function publishCuddleState() {
   const value = cuddleSnapshot();
+  send('desktop-invite-state', { paired: value.pairState === 'paired' });
   if (settingsWin && !settingsWin.isDestroyed()) {
     settingsWin.webContents.send('cmd', { cmd: 'cuddle-state', value });
   }
@@ -788,8 +789,7 @@ ipcMain.on('cuddle-relay-result', (event, value = {}) => {
   }
 });
 
-ipcMain.handle('cuddle-create-invite', async (event, rawUrl) => {
-  if (!isSettingsSender(event)) throw new Error('只能从设置窗口创建配对邀请');
+async function createCuddleInvite(rawUrl) {
   if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows 安全存储不可用，无法安全保存贴贴配对凭据');
 
   if (cuddleCredential?.pairComplete === true) {
@@ -843,43 +843,97 @@ ipcMain.handle('cuddle-create-invite', async (event, rawUrl) => {
     setCuddleStatus('error', { error: message });
     throw new Error(message);
   }
+}
+
+let inviteAction = null;
+async function withInviteAction(fn) {
+  if (inviteAction) return { status: 'busy' };
+  inviteAction = Promise.resolve().then(fn);
+  try { return await inviteAction; } finally { inviteAction = null; }
+}
+function isDesktopPetSender(event) {
+  return !!win && !win.isDestroyed() && event.sender === win.webContents
+    && event.senderFrame === win.webContents.mainFrame;
+}
+
+ipcMain.handle('cuddle-create-invite', async (event, rawUrl) => {
+  if (!isSettingsSender(event)) throw new Error('只能从设置窗口创建配对邀请');
+  const value = await withInviteAction(() => createCuddleInvite(rawUrl));
+  if (value.status === 'busy') throw new Error('正在准备配对邀请，请稍后再试');
+  return value;
+});
+
+ipcMain.handle('desktop-invite-state', (event) => {
+  if (!isDesktopPetSender(event)) throw new Error('只能从桌面猫读取邀请状态');
+  return { paired: cuddleCredential?.pairComplete === true };
+});
+
+ipcMain.handle('desktop-copy-pair-invite', async (event) => {
+  if (!isDesktopPetSender(event)) throw new Error('只能从桌面猫复制配对邀请');
+  return withInviteAction(async () => {
+    if (cuddleCredential?.pairComplete === true) return { status: 'paired' };
+    // Repeated taps copy the same valid invitation. Renewing it early would
+    // invalidate the code that might already be on its way to the other user.
+    let text = cuddleSnapshot().inviteText;
+    if (!text) {
+      try {
+        await createCuddleInvite(DEFAULT_CUDDLE_RELAY_URL);
+      } catch {
+        return { status: 'create-failed' };
+      }
+      if (cuddleCredential?.pairComplete === true) return { status: 'paired' };
+      text = cuddleSnapshot().inviteText;
+    }
+    if (!text) return { status: 'create-failed' };
+    try { clipboard.writeText(text); }
+    catch { return { status: 'copy-failed' }; }
+    return { status: 'copied' };
+  });
 });
 
 ipcMain.handle('cuddle-join-invite', async (event, rawInvite) => {
   if (!isSettingsSender(event)) throw new Error('只能从设置窗口加入配对');
-  if (cuddleCredential) throw new Error('已经配对；请先解除当前配对');
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows 安全存储不可用，无法安全保存贴贴配对凭据');
-  const { rawUrl, inviteCode } = parseCuddleInvite(rawInvite, settings.cuddleRelayUrl);
-  const baseUrl = relayUrl(rawUrl);
-  try {
-    const result = validatePairCredentials(await relayPost(baseUrl, '/v1/pair/join', {
-      inviteCode,
-      installationId: getInstallationId(),
-    }));
-    saveCuddleCredential({ relayUrl: baseUrl, pairId: result.pairId, deviceToken: result.deviceToken, pairComplete: true });
-    setCuddleStatus('connecting');
-    sendCuddleRelayConfig();
-    return { relay: cuddleSnapshot() };
-  } catch (error) {
-    setCuddleStatus('error', { error: error.message });
-    throw error;
-  }
+  const value = await withInviteAction(async () => {
+    if (cuddleCredential) throw new Error('已经配对；请先解除当前配对');
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows 安全存储不可用，无法安全保存贴贴配对凭据');
+    const { rawUrl, inviteCode } = parseCuddleInvite(rawInvite, settings.cuddleRelayUrl);
+    const baseUrl = relayUrl(rawUrl);
+    try {
+      const result = validatePairCredentials(await relayPost(baseUrl, '/v1/pair/join', {
+        inviteCode,
+        installationId: getInstallationId(),
+      }));
+      saveCuddleCredential({ relayUrl: baseUrl, pairId: result.pairId, deviceToken: result.deviceToken, pairComplete: true });
+      setCuddleStatus('connecting');
+      sendCuddleRelayConfig();
+      return { relay: cuddleSnapshot() };
+    } catch (error) {
+      setCuddleStatus('error', { error: error.message });
+      throw error;
+    }
+  });
+  if (value.status === 'busy') throw new Error('正在准备配对邀请，请稍后再试');
+  return value;
 });
 
 ipcMain.handle('cuddle-unlink', async (event) => {
   if (!isSettingsSender(event)) throw new Error('只能从设置窗口解除配对');
-  if (!cuddleCredential) return cuddleSnapshot();
-  try {
-    await relayPost(cuddleCredential.relayUrl, '/v1/pair/revoke', {
-      pairId: cuddleCredential.pairId,
-      deviceToken: cuddleCredential.deviceToken,
-    });
-  } catch (error) {
-    if (![403, 404].includes(error.status)) throw error;
-  }
-  clearCuddleCredential();
-  saveSettings();
-  return cuddleSnapshot();
+  const value = await withInviteAction(async () => {
+    if (!cuddleCredential) return cuddleSnapshot();
+    try {
+      await relayPost(cuddleCredential.relayUrl, '/v1/pair/revoke', {
+        pairId: cuddleCredential.pairId,
+        deviceToken: cuddleCredential.deviceToken,
+      });
+    } catch (error) {
+      if (![403, 404].includes(error.status)) throw error;
+    }
+    clearCuddleCredential();
+    saveSettings();
+    return cuddleSnapshot();
+  });
+  if (value.status === 'busy') throw new Error('正在准备配对邀请，请稍后再试');
+  return value;
 });
 
 ipcMain.handle('cuddle-redeem-code', async (event, rawCode) => {

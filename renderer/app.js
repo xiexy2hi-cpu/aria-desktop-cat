@@ -131,6 +131,78 @@ function catHit(px, py) {
   return Math.abs(px - s.x) < 0.60 * ppu && Math.abs(py - s.y) < 0.66 * ppu;
 }
 
+const phone = document.getElementById('pair-phone');
+const phoneSpeech = document.getElementById('pair-phone-speech');
+let desktopPairKnown = false;
+let desktopPaired = false;
+let phoneBusy = false;
+let speechUntil = 0;
+const phoneMessages = {
+  copied: '配对码已复制好了，喵！',
+  paired: '已经配对好啦，喵！',
+  busy: '邀请正在准备，等一下喵。',
+  'create-failed': '还没生成配对码，检查网络后再试喵。',
+  'copy-failed': '这次没复制成功，再点一下喵。',
+};
+function setDesktopInviteState(value) {
+  if (typeof value?.paired !== 'boolean') return;
+  desktopPairKnown = true;
+  desktopPaired = value.paired;
+}
+function phoneHit(px, py) {
+  if (!phone || phone.hidden) return false;
+  const box = phone.getBoundingClientRect();
+  return px >= box.left && px < box.right && py >= box.top && py < box.bottom;
+}
+function phoneSpeechLine(text, duration) {
+  if (!phoneSpeech) return;
+  phoneSpeech.textContent = text;
+  phoneSpeech.hidden = false;
+  speechUntil = performance.now() + duration;
+}
+function tickDesktopPhone() {
+  if (!phone || !phoneSpeech) return;
+  phone.hidden = !desktopPairKnown || desktopPaired || !!grab || !cat.ready || !cat.root.visible;
+  if (!phone.hidden) {
+    // Keep the phone by the nest even when the cat wanders. Without a nest,
+    // it follows the cat so pairing is discoverable on the first launch.
+    const pt = nestAt ? worldToScreen(nestAt.x, 0.25)
+      : worldToScreen(cat.root.position.x, cat.root.position.y + .37);
+    const gap = (nestAt ? .94 : .73) * ppu;
+    const dx = pt.x + gap + 39 < innerWidth ? gap : -gap - 31;
+    phone.style.left = Math.round(Math.max(6, Math.min(innerWidth - 37, pt.x + dx))) + 'px';
+    phone.style.top = Math.round(Math.max(6, Math.min(innerHeight - 37, pt.y - 18))) + 'px';
+  }
+  if (speechUntil && performance.now() >= speechUntil) {
+    phoneSpeech.hidden = true;
+    speechUntil = 0;
+  }
+  if (!phoneSpeech.hidden) {
+    const p = worldToScreen(cat.root.position.x, cat.root.position.y + 1.55);
+    const left = Math.round(Math.max(8, Math.min(innerWidth - phoneSpeech.offsetWidth - 8, p.x - phoneSpeech.offsetWidth / 2)));
+    phoneSpeech.style.left = left + 'px';
+    phoneSpeech.style.top = Math.round(Math.max(8, p.y - phoneSpeech.offsetHeight - 8)) + 'px';
+    phoneSpeech.style.setProperty('--tail-x', Math.round(Math.max(12, Math.min(phoneSpeech.offsetWidth - 12, p.x - left))) + 'px');
+  }
+}
+
+phone?.addEventListener('click', async () => {
+  if (phoneBusy || phone.hidden || grab || !window.pet?.copyDesktopInvite) return;
+  phoneBusy = true;
+  phone.disabled = true;
+  phoneSpeechLine('在准备配对邀请，喵…', 12_000);
+  try {
+    const result = await window.pet.copyDesktopInvite();
+    phoneSpeechLine(phoneMessages[result?.status] || phoneMessages['create-failed'], 3800);
+    if (result?.status === 'paired') setDesktopInviteState({ paired: true });
+  } catch {
+    phoneSpeechLine(phoneMessages['create-failed'], 3800);
+  } finally {
+    phoneBusy = false;
+    phone.disabled = false;
+  }
+});
+
 function setInteractive(v) {
   if (v === interactive) return;
   interactive = v;
@@ -164,11 +236,11 @@ window.addEventListener('pointermove', (e) => {
     setInteractive(true);
     return;
   }
-  setInteractive(catHit(e.clientX, e.clientY));
+  setInteractive(catHit(e.clientX, e.clientY) || phoneHit(e.clientX, e.clientY));
 });
 
 window.addEventListener('pointerdown', (e) => {
-  if (grab || e.button !== 0 || !catHit(e.clientX, e.clientY)) return;
+  if (grab || e.button !== 0 || phoneHit(e.clientX, e.clientY) || !catHit(e.clientX, e.clientY)) return;
   const w = screenToWorld(e.clientX, e.clientY);
   grab = {
     id: e.pointerId, px: e.clientX, py: e.clientY, moved: false,
@@ -208,7 +280,7 @@ window.addEventListener('lostpointercapture', (e) => endGrab(e, true));
 window.addEventListener('blur', (e) => endGrab(e, true));
 
 window.addEventListener('dblclick', (e) => {
-  if (catHit(e.clientX, e.clientY)) brain.cuddle();
+  if (!phoneHit(e.clientX, e.clientY) && catHit(e.clientX, e.clientY)) brain.cuddle();
 });
 
 // 鼠标离开窗口时兜底恢复穿透
@@ -217,7 +289,7 @@ window.addEventListener('pointerleave', () => {
 });
 setInterval(() => {
   if (!interactive) return;
-  if (grab) return;
+  if (grab || phoneHit(lastPointer.x, lastPointer.y)) return;
   setInteractive(false);
 }, 4000);
 
@@ -310,6 +382,9 @@ function handleCommand({ cmd, value } = {}) {
       brain.remotePet(value?.signal && signalLabels.has(value.signal) ? value.signal : null);
       if (typeof value?.id === 'string' && incomingReceipts.size < 8) incomingReceipts.add(value.id);
       break;
+    case 'desktop-invite-state':
+      setDesktopInviteState(value);
+      break;
     case 'desktop-nest-reset':
       assignNest(null);
       if (!grab && brain.y > 0) brain.drop();
@@ -390,6 +465,7 @@ function frame() {
   }
   tickTouchResult();
   tickTouchSignal();
+  tickDesktopPhone();
   requestAnimationFrame(frame);
 }
 
@@ -400,6 +476,9 @@ window.addEventListener('pointermove', (e) => {
 });
 
 boot();
+window.pet?.getDesktopInviteState?.().then(value => {
+  if (!desktopPairKnown) setDesktopInviteState(value);
+}).catch(() => {});
 requestAnimationFrame(frame);
 
 // 调试入口（F12 控制台可用）

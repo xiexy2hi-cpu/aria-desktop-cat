@@ -17,7 +17,7 @@ function setup() {
     pose: {}, x: 0, y: 0, bounds: 8, pet: () => pet++, onSound: s => sounds.push(s),
   });
   Object.assign(c, {
-    brain, edgeDrop: () => null, ppu:66, window: {addEventListener: (k, f) => events.set(k, f)}, catHit: () => true,
+    brain, edgeDrop: () => null, ppu:66, window: {addEventListener: (k, f) => events.set(k, f)}, catHit: () => true, phoneHit: () => false,
     screenToWorld: (x, y) => ({x: x / 66, y: (400 - y) / 66}),
     cat: {root: {position: {x: 0, y: 0}}},
     setInteractive() {}, sendLocalCuddle: () => sent++,
