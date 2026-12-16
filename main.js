@@ -129,6 +129,7 @@ function saveCuddleCredential(value) {
 }
 
 function clearCuddleCredential() {
+  finishCuddle('unconfirmed');
   try { fs.unlinkSync(cuddleCredentialPath()); } catch {}
   cuddleCredential = null;
   cuddlePeerOnline = false;
@@ -668,11 +669,49 @@ ipcMain.on('cuddle-relay-event', (event, value = {}) => {
   send('remote-cuddle', { id: value.id, sentAt });
 });
 
+let pendingCuddle = null;
+function showCuddleResult(status, test = false) {
+  const value = { status, test };
+  send('cuddle-result', value);
+  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('cmd', { cmd: 'cuddle-result', value });
+}
+function finishCuddle(status) {
+  if (!pendingCuddle) return;
+  const { timeout, test } = pendingCuddle;
+  clearTimeout(timeout);
+  pendingCuddle = null;
+  showCuddleResult(status, test);
+}
+function trySendCuddle(test) {
+  // Unpaired, normal patting remains a local-only interaction.
+  if (cuddleCredential?.pairComplete !== true) { if (test) showCuddleResult('unpaired', test); return; }
+  if (pendingCuddle) { if (test && !pendingCuddle.test) showCuddleResult('busy', test); return; }
+  if (!settings.syncCuddles) { if (test) showCuddleResult('paused', test); return; }
+  if (cuddleStatus !== 'connected' || !win || win.isDestroyed()) {
+    showCuddleResult('local-offline', test);
+    return;
+  }
+  const id = randomUUID();
+  const timeout = setTimeout(() => finishCuddle('unconfirmed'), 8000);
+  pendingCuddle = { id, timeout, test };
+  showCuddleResult('sending', test);
+  win.webContents.send('cuddle-relay-send', { type: test ? 'cuddle-test' : 'cuddle', id });
+}
 ipcMain.on('send-cuddle', (event) => {
-  if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
-  if (!settings.syncCuddles || !cuddleCredential || cuddleCredential.pairComplete !== true || cuddleStatus !== 'connected') return;
-  if (!cuddleEntitlement.unlocked && cuddleEntitlement.remaining <= 0) return;
-  win.webContents.send('cuddle-relay-send', { type: 'cuddle', id: randomUUID() });
+  if (win && !win.isDestroyed() && event.sender === win.webContents) trySendCuddle(false);
+});
+ipcMain.on('send-test-cuddle', (event) => {
+  if (isSettingsSender(event)) trySendCuddle(true);
+});
+ipcMain.on('confirm-cuddle-render', (event, id) => {
+  if (!win || win.isDestroyed() || event.sender !== win.webContents || typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) return;
+  win.webContents.send('cuddle-relay-send', { type: 'cuddle-rendered', id });
+});
+ipcMain.on('cuddle-relay-result', (event, value = {}) => {
+  if (!win || win.isDestroyed() || event.sender !== win.webContents || !pendingCuddle || value.id !== pendingCuddle.id) return;
+  if (['received','peer-offline','local-offline','limit','busy','unpaired','test-used','peer-upgrade','forwarded'].includes(value.status)) {
+    finishCuddle(value.status);
+  }
 });
 
 ipcMain.handle('cuddle-create-invite', async (event, rawUrl) => {

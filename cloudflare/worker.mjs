@@ -373,6 +373,7 @@ export class PairHub extends DurableObject {
       attachment.authenticated = true;
       attachment.slot = slot;
       attachment.lastSentAt = 0;
+      attachment.receipts = message.receipts === true;
       socket.serializeAttachment(attachment);
       socket.send(JSON.stringify({
         type: 'ready',
@@ -391,37 +392,69 @@ export class PairHub extends DurableObject {
       return;
     }
 
-    if (message.type !== 'cuddle') return;
+    const id = typeof message.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(message.id) ? message.id : null;
+    const peers = () => this.ctx.getWebSockets(attachment.pairId).filter(peer => {
+      if (peer === socket) return false;
+      const other = peer.deserializeAttachment() || {};
+      return other.authenticated && other.slot !== attachment.slot;
+    });
+    const result = (target, cid, status, test = false) => {
+      try { target.send(JSON.stringify({ type: 'cuddle-result', id: cid, status, test })); } catch {}
+    };
+    if (message.type === 'cuddle-rendered') {
+      if (!id || !attachment.receipts) return;
+      for (const peer of peers()) {
+        const other = peer.deserializeAttachment();
+        const pending = other.pendingReceipt;
+        if (!pending || pending.eventId !== id || pending.expires < Date.now()) continue;
+        delete other.pendingReceipt;
+        peer.serializeAttachment(other);
+        result(peer, pending.id, 'received', pending.test);
+      }
+      return;
+    }
+    if (message.type !== 'cuddle' && message.type !== 'cuddle-test') return;
+    const test = message.type === 'cuddle-test';
+    if (test && (!id || !attachment.receipts)) return;
+    const reply = (status) => { if (id && attachment.receipts) result(socket, id, status, test); };
     await this.ctx.blockConcurrencyWhile(async () => {
       const now = Date.now();
-      if (now - Number(attachment.lastSentAt || 0) < 1000) return;
+      if (now - Number(attachment.lastSentAt || 0) < 1000) { reply('busy'); return; }
+      if (attachment.pendingReceipt?.expires > now) { reply('busy'); return; }
       const record = await this.ctx.storage.get(`pair:${attachment.pairId}`);
-      if (!record?.tokenHashes?.[1]) return;
+      if (!record?.tokenHashes?.[1]) { reply('unpaired'); return; }
+      const online = peers();
+      if (!online.length) { reply('peer-offline'); return; }
+      const modern = online.filter(peer => peer.deserializeAttachment()?.receipts === true);
+      if (test && !modern.length) { reply('peer-upgrade'); return; }
+
       const entitlement = await this.getEntitlement(record);
-      const peers = this.ctx.getWebSockets(attachment.pairId).filter((peer) => {
-        if (peer === socket) return false;
-        const peerAttachment = peer.deserializeAttachment() || {};
-        return peerAttachment.authenticated && peerAttachment.slot !== attachment.slot;
-      });
-      if (!peers.length) return;
-      if (!entitlement.unlocked && entitlement.remaining <= 0) {
+      const testKey = test ? `test-touch:${await this.ensureEntitlementId(record)}:${record.installationHashes?.[attachment.slot] || attachment.slot}` : null;
+      if (testKey && await this.ctx.storage.get(testKey)) { reply('test-used'); return; }
+      if (!test && !entitlement.unlocked && entitlement.remaining <= 0) {
         const notice = JSON.stringify({ type: 'trial-exhausted', ...entitlement });
         try { socket.send(notice); } catch {}
-        for (const peer of peers) { try { peer.send(notice); } catch {} }
+        reply('limit');
+        for (const peer of online) { try { peer.send(notice); } catch {} }
         return;
       }
-
-      attachment.lastSentAt = now;
-      socket.serializeAttachment(attachment);
-      const event = JSON.stringify({ type: 'cuddle', id: randomHex(12), sentAt: now });
+      const eventId = randomHex(12);
+      const payload = JSON.stringify({ type: 'cuddle', id: eventId, sentAt: now, test });
+      // Send to the peer's current modern socket when possible. Duplicate sessions
+      // must not each play the same touch or mislead the sender about receipt.
+      const targets = modern.length ? modern : online;
       let delivered = false;
-      for (const peer of peers) {
-        try { peer.send(event); delivered = true; } catch {}
+      for (const peer of targets) {
+        try { peer.send(payload); delivered = true; break; } catch {}
       }
-      if (!delivered) return;
-      if (!entitlement.unlocked) {
-        await this.updateEntitlement(record, { used: entitlement.used + 1, unlocked: false });
-      }
+      if (!delivered) { reply('peer-offline'); return; }
+      attachment.lastSentAt = now;
+      attachment.pendingReceipt = modern.length && id && attachment.receipts
+        ? { eventId, id, expires: now + 7500, test } : null;
+      socket.serializeAttachment(attachment);
+      if (testKey) await this.ctx.storage.put(testKey, true);
+      else if (!entitlement.unlocked) await this.updateEntitlement(record, { used: entitlement.used + 1, unlocked: false });
+      if (!modern.length) reply('forwarded');
     });
   }
 

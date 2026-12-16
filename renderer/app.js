@@ -169,6 +169,37 @@ setInterval(() => {
 
 // ---------------- 与主进程通信 ----------------
 // 托盘/主进程下发的命令：集中在这里，便于测试时直接调用
+const incomingReceipts = new Set();
+const resultLabels = {
+  sending: '正在发送贴贴…', received: 'TA 已收到',
+  'peer-offline': 'TA 不在线，未扣次数', 'local-offline': '本机未连上，未发送',
+  limit: '免费次数已用完', busy: '上一条贴贴还在发送',
+  unpaired: '还没配对', paused: '贴贴同步已暂停',
+  'test-used': '本机已用过免费测试', 'peer-upgrade': '请让 TA 更新 Aria 后再测试',
+  forwarded: '已转发，旧版无法确认收到', unconfirmed: '未确认送达，请查看剩余次数',
+};
+let resultUntil = 0;
+function showTouchResult(value) {
+  const bubble = document.getElementById('touch-result');
+  if (!bubble || !resultLabels[value?.status]) return;
+  bubble.textContent = value.test && value.status === 'received'
+    ? '测试成功，未扣次数' : resultLabels[value.status];
+  bubble.dataset.kind = value.status;
+  bubble.hidden = false;
+  resultUntil = performance.now() + (value.status === 'sending' ? 8100 : 3600);
+}
+function tickTouchResult() {
+  if (!resultUntil) return;
+  const bubble = document.getElementById('touch-result');
+  if (performance.now() >= resultUntil || !cat.root.visible) {
+    bubble.hidden = true;
+    resultUntil = 0;
+    return;
+  }
+  const pos = worldToScreen(cat.root.position.x, cat.root.position.y + 1.55);
+  bubble.style.left = Math.max(8, Math.min(window.innerWidth-bubble.offsetWidth-8, pos.x-bubble.offsetWidth/2)) + 'px';
+  bubble.style.top = Math.max(8, pos.y-bubble.offsetHeight-4) + 'px';
+}
 function handleCommand({ cmd, value } = {}) {
   switch (cmd) {
     case 'pounce':
@@ -190,6 +221,10 @@ function handleCommand({ cmd, value } = {}) {
       break;
     case 'remote-cuddle':
       brain.remotePet();
+      if (typeof value?.id === 'string' && incomingReceipts.size < 8) incomingReceipts.add(value.id);
+      break;
+    case 'cuddle-result':
+      showTouchResult(value);
       break;
     case 'meow':
       brain.meow();
@@ -254,6 +289,13 @@ function frame() {
   }
 
   renderer.render(scene, camera);
+  if (incomingReceipts.size && cat.ready && !cat.loadError && brain.state === 'cuddle') {
+    for (const id of incomingReceipts) window.pet?.confirmCuddleRender?.(id);
+    incomingReceipts.clear();
+  } else if (incomingReceipts.size && brain.state !== 'cuddle') {
+    incomingReceipts.clear();
+  }
+  tickTouchResult();
   requestAnimationFrame(frame);
 }
 

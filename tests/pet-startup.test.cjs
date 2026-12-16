@@ -110,7 +110,7 @@ test('pairing status sits directly under the invitation and copying leaves that 
   const settings = readFileSync(join(root, 'renderer', 'settings.html'), 'utf8');
   assert.match(settings, /<label for="inviteOut">配对码与完整邀请<\/label>/);
   assert.match(settings, /请完整复制下方邀请[^<]+无需删除任何文字/);
-  assert.match(settings, /<textarea id="inviteOut"[^>]*><\/textarea>\s*<div [^>]*id="cuddleStatus"/);
+  assert.match(settings, /<textarea id="inviteOut"[^>]*><\/textarea>\s*(?:<\/div>\s*)?<div [^>]*id="cuddleStatus"/);
 
   const invite = 'Aria贴贴配对\nhttps://test.workers.dev\n123456 789ABC DEFGHJ KMNPQR ST';
   const nodes = {

@@ -16,3 +16,16 @@ body {
   height: 100vh;
   background: transparent;
 }
+
+
+#touch-result {
+  position: fixed;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(38, 30, 28, .90);
+  color: #fff4e9;
+  font: 13px/1.4 "Microsoft YaHei", sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#touch-result[data-kind="received"] { background: rgba(42, 72, 56, .94); }
