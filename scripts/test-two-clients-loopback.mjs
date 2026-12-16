@@ -147,7 +147,7 @@ try {
   })()`);
   const shot=await pa.call('Page.captureScreenshot',{format:'png',clip});
   writeFileSync('aria-phone-invite-ui.png',Buffer.from(shot.data,'base64'));
-  await pa.eval("window.pet.setSetting('resetNest',true)");
+  await a.eval("window.pet.setSetting('resetNest',true)");
   await until(()=>pa.eval("document.getElementById('desktop-nest').hidden"),'Nest did not reset after telephone test');
   await click(a,'chooseInvite');
   await until(()=>a.eval("!document.getElementById('createInvite').disabled"),'Refresh invitation available');
