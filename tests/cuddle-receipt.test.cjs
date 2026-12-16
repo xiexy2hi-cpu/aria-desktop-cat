@@ -23,17 +23,17 @@ async function scenario() {
   const joinResponse=await http('join',{inviteCode:renew.inviteCode,installationId:'b'.repeat(32)});
   assert.equal(joinResponse.status,200);
   const joined=await joinResponse.json();
-  const make=(token, modern)=> {
+  const make=(token, modern, signals=false)=> {
     const s={info:{pairId:fresh.pairId},messages:[],deserializeAttachment(){return structuredClone(this.info)},serializeAttachment(x){this.info=structuredClone(x)},send(x){this.messages.push(JSON.parse(x))},close(){this.closed=true}};
     s.sendToHub=(v)=>hub.webSocketMessage(s,JSON.stringify(v));
     s.last=(type)=>s.messages.filter(m=>m.type===type).at(-1);
-    s.open=()=>s.sendToHub({type:'auth',token,receipts:modern});
+    s.open=()=>s.sendToHub({type:'auth',token,receipts:modern,signals});
     sockets.push(s);return s;
   };
   const count=async()=> (await hub.getEntitlement(await ctx.storage.get('pair:'+fresh.pairId))).used;
-  const a=make(fresh.deviceToken,true);
+  const a=make(fresh.deviceToken,true,true);
   await a.open();
-  return {a, makePeer:modern=>make(joined.deviceToken,modern), count};
+  return {a, makePeer:(modern,signals)=>make(joined.deviceToken,modern,signals), count};
 }
 
 test('real Worker handlers: regenerated invite, recipient confirms, and one free test each direction',async()=>{
@@ -87,4 +87,66 @@ test('pair settings expose two distinct entry points and settings-only test requ
   assert.match(s,/id="testCuddle">测试贴贴/);
   assert.match(s,/请完整复制下方邀请/);
   assert.match(readFileSync(join(root,'main.js'),'utf8'),/ipcMain.on\('send-test-cuddle', \(event\) => \{\s*if \(isSettingsSender\(event\)\)/);
+});
+
+test('each authenticated signal arrives with its own type and uses one regular count; free test stays separate',async()=>{
+  const {a,makePeer,count}=await scenario();
+  await a.sendToHub({type:'cuddle-signal',id:'offline-signal',signal:'miss-you'});
+  assert.equal(a.last('cuddle-result').status,'peer-offline');
+  assert.equal(await count(),0);
+  const b=makePeer(true,true);await b.open();
+  assert.equal(b.last('cuddle'),undefined); // Never queue for a later connection.
+  await a.sendToHub({type:'cuddle-signal',id:'invalid',signal:'unexpected'});
+  assert.equal(await count(),0);
+  assert.equal(b.last('cuddle'),undefined);
+  let total=0;
+  for(const signal of ['miss-you','cheer','goodnight']){
+    a.info.lastSentAt=0;
+    const sent = a.last('cuddle-result');
+    await a.sendToHub({type:'cuddle-signal',id:'send-'+signal,signal});
+    const delivery=b.last('cuddle');
+    assert.equal(delivery.signal,signal);
+    assert.equal(delivery.test,false);
+    assert.deepEqual(a.last('cuddle-result'),sent); // no success before render
+    await b.sendToHub({type:'cuddle-rendered',id:delivery.id});
+    assert.deepEqual(a.last('cuddle-result'),{type:'cuddle-result',id:'send-'+signal,status:'received',test:false});
+    assert.equal(await count(),++total);
+  }
+  a.info.lastSentAt=0;
+  await a.sendToHub({type:'cuddle-test',id:'test-not-signal',signal:'goodnight'});
+  assert.equal(b.last('cuddle').signal,undefined);
+  assert.equal(b.last('cuddle').test,true);
+  await b.sendToHub({type:'cuddle-rendered',id:b.last('cuddle').id});
+  assert.equal(await count(),3);
+});
+
+test('pair-feedback client without signals still receives normal touches but is not billed for an unsupported signal',async()=>{
+  const {a,makePeer,count}=await scenario();
+  const b=makePeer(true);await b.open();
+  await a.sendToHub({type:'cuddle-signal',id:'unsupported',signal:'cheer'});
+  assert.equal(b.last('cuddle'),undefined);
+  assert.equal(a.last('cuddle-result').status,'peer-upgrade');
+  assert.equal(await count(),0);
+  await a.sendToHub({type:'cuddle',id:'legacy'});
+  assert.equal(b.last('cuddle').signal,undefined);
+  await b.sendToHub({type:'cuddle-rendered',id:b.last('cuddle').id});
+  assert.equal(a.last('cuddle-result').status,'received');
+  assert.equal(await count(),1);
+});
+
+test('receipts and signals stay within the existing shared server allowance',async()=>{
+  const {a,makePeer,count}=await scenario();
+  const b=makePeer(true,true);await b.open();
+  for(let i=0;i<10;i++){
+    a.info.lastSentAt=0;
+    await a.sendToHub({type:'cuddle-signal',id:'send-'+i,signal:'cheer'});
+    await b.sendToHub({type:'cuddle-rendered',id:b.last('cuddle').id});
+    assert.equal(a.last('cuddle-result').status,'received');
+  }
+  a.info.lastSentAt=0;
+  const previous=b.last('cuddle');
+  await a.sendToHub({type:'cuddle-signal',id:'over-limit',signal:'goodnight'});
+  assert.equal(a.last('cuddle-result').status,'limit');
+  assert.equal(await count(),10);
+  assert.deepEqual(b.last('cuddle'),previous);
 });

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createFramesCat } from './catFrames.js';
 import { PetBrain } from './behavior.js';
 import { Sound } from './audio.js';
+import { edgeDrop, nestWorld } from './nest.mjs';
 
 const canvas = document.getElementById('stage');
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: false, powerPreference: 'high-performance' });
@@ -27,13 +28,15 @@ fill.position.set(-3, 1.5, 4);
 scene.add(fill);
 
 // ---------------- 对象 ----------------
+const petLayer = new THREE.Group();
+scene.add(petLayer);
 const cat = createFramesCat();
-scene.add(cat.root);
-scene.add(cat.shadow);
+petLayer.add(cat.root);
+petLayer.add(cat.shadow);
 
 const brain = new PetBrain(cat);
 cat.bindBrain?.(brain);
-scene.add(brain.fx);
+petLayer.add(brain.fx);
 
 const sound = new Sound();
 brain.onSound = (k) => sound.play(k);
@@ -44,6 +47,8 @@ let ppu = PPU_BASE;
 let scaleSetting = 1;
 let interactive = false;
 let silentNow = false;
+let nestAnchor = null;
+let nestAt = null;
 
 function layout() {
   const w = window.innerWidth;
@@ -62,18 +67,62 @@ function layout() {
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);
   brain.setBounds(halfW - 0.9);
+  layoutNest();
+}
+
+function layoutNest() {
+  nestAt = nestWorld(nestAnchor, brain.bounds, innerHeight, ppu);
+  petLayer.position.y = nestAt?.y || 0;
+  const pad = document.getElementById('desktop-nest');
+  if (!pad) return;
+  pad.hidden = !nestAt;
+  if (nestAt) {
+    const p = worldToScreen(nestAt.x, 0);
+    pad.style.left = p.x + 'px';
+    pad.style.top = p.y + 'px';
+    pad.style.width = Math.ceil(ppu * 1.7) + 'px';
+    pad.style.height = Math.ceil(ppu * 0.33) + 'px';
+  }
+}
+
+function assignNest(anchor, initial = false) {
+  const worldY = brain.y + petLayer.position.y;
+  nestAnchor = anchor;
+  layoutNest();
+  if (nestAt) brain.x = nestAt.x;
+  brain.y = initial ? 0 : Math.max(0, worldY - petLayer.position.y);
+  brain.pose.x = brain.x;
+  brain.pose.y = brain.y;
+}
+
+function keepNearNest(dt) {
+  if (!nestAt || grab || brain.state === 'fall') return;
+  const lo = Math.max(-brain.bounds, nestAt.x - 0.85);
+  const hi = Math.min(brain.bounds, nestAt.x + 0.85);
+  const clipped = Math.min(hi, Math.max(lo, brain.x));
+  if (clipped !== brain.x) {
+    const diff = clipped - brain.x;
+    const speed = Math.min(1, dt * 4);
+    brain.x = Math.abs(diff) < 0.025 ? clipped : brain.x + diff * speed;
+    brain.pose.x = brain.x;
+    if (brain.state === 'walk' || brain.state === 'run') brain.dir = Math.sign(diff);
+  } else if (brain.state === 'sleep' || brain.state === 'nap') {
+    // The nest stays visible, and sleepy Aria gradually settles into it.
+    brain.x += (nestAt.x - brain.x) * Math.min(1, dt * 2);
+    brain.pose.x = brain.x;
+  }
 }
 
 // ---------------- 屏幕/世界坐标 ----------------
 function worldToScreen(x, y) {
-  const v = new THREE.Vector3(x, y, 0).project(camera);
+  const v = new THREE.Vector3(x, y + petLayer.position.y, 0).project(camera);
   return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight };
 }
 
 function screenToWorld(px, py) {
   const v = new THREE.Vector3((px / window.innerWidth) * 2 - 1, -(py / window.innerHeight) * 2 + 1, 0);
   v.unproject(camera);
-  return { x: v.x, y: v.y };
+  return { x: v.x, y: v.y - petLayer.position.y };
 }
 
 function catHit(px, py) {
@@ -143,6 +192,11 @@ function endGrab(e, cancelled = false) {
     brain.pet();
     sendLocalCuddle();
   } else {
+    const anchor = !cancelled && moved && edgeDrop(e.clientX, e.clientY, window.innerWidth, window.innerHeight, ppu);
+    if (anchor) {
+      assignNest(anchor);
+      window.pet?.saveNest?.(anchor);
+    }
     brain.drop();
   }
   setInteractive(!cancelled && catHit(e.clientX, e.clientY));
@@ -170,6 +224,11 @@ setInterval(() => {
 // ---------------- 与主进程通信 ----------------
 // 托盘/主进程下发的命令：集中在这里，便于测试时直接调用
 const incomingReceipts = new Set();
+const signalLabels = new Map([
+  ['miss-you', { tag: '想你', art: '♥ 想你' }],
+  ['cheer', { tag: '加油', art: '✦ 加油' }],
+  ['goodnight', { tag: '晚安', art: '☾ 晚安' }],
+]);
 const resultLabels = {
   sending: '正在发送贴贴…', received: 'TA 已收到',
   'peer-offline': 'TA 不在线，未扣次数', 'local-offline': '本机未连上，未发送',
@@ -182,8 +241,16 @@ let resultUntil = 0;
 function showTouchResult(value) {
   const bubble = document.getElementById('touch-result');
   if (!bubble || !resultLabels[value?.status]) return;
+  const signal = signalLabels.get(value.signal);
   bubble.textContent = value.test && value.status === 'received'
-    ? '测试成功，未扣次数' : resultLabels[value.status];
+    ? '测试成功，未扣次数'
+    : signal && value.status === 'sending'
+      ? `正在发送「${signal.tag}」…`
+      : signal && value.status === 'received'
+        ? `TA 已收到「${signal.tag}」`
+        : signal && value.status === 'peer-upgrade'
+          ? 'TA 需要更新 Aria 才能收到暗号'
+          : resultLabels[value.status];
   bubble.dataset.kind = value.status;
   bubble.hidden = false;
   resultUntil = performance.now() + (value.status === 'sending' ? 8100 : 3600);
@@ -199,6 +266,26 @@ function tickTouchResult() {
   const pos = worldToScreen(cat.root.position.x, cat.root.position.y + 1.55);
   bubble.style.left = Math.max(8, Math.min(window.innerWidth-bubble.offsetWidth-8, pos.x-bubble.offsetWidth/2)) + 'px';
   bubble.style.top = Math.max(8, pos.y-bubble.offsetHeight-4) + 'px';
+}
+function tickTouchSignal() {
+  const label = document.getElementById('touch-signal');
+  if (!label) return;
+  const kind = brain.cuddleSignal;
+  const signal = signalLabels.get(kind);
+  if (brain.state !== 'cuddle' || !signal || !cat.ready || !cat.root.visible) {
+    label.hidden = true;
+    return;
+  }
+  // Position from the actual rendered cat; mirror to the other side near the edge.
+  const pos = worldToScreen(cat.root.position.x, cat.root.position.y + 1.30);
+  if (label.dataset.signal !== kind) {
+    label.dataset.signal = kind;
+    label.textContent = signal.art;
+  }
+  label.hidden = false;
+  const side = pos.x + label.offsetWidth + 38 < window.innerWidth ? pos.x + 36 : pos.x - label.offsetWidth - 36;
+  label.style.left = Math.max(7, side) + 'px';
+  label.style.top = Math.max(7, pos.y - label.offsetHeight / 2) + 'px';
 }
 function handleCommand({ cmd, value } = {}) {
   switch (cmd) {
@@ -220,8 +307,12 @@ function handleCommand({ cmd, value } = {}) {
       sendLocalCuddle();
       break;
     case 'remote-cuddle':
-      brain.remotePet();
+      brain.remotePet(value?.signal && signalLabels.has(value.signal) ? value.signal : null);
       if (typeof value?.id === 'string' && incomingReceipts.size < 8) incomingReceipts.add(value.id);
+      break;
+    case 'desktop-nest-reset':
+      assignNest(null);
+      if (!grab && brain.y > 0) brain.drop();
       break;
     case 'cuddle-result':
       showTouchResult(value);
@@ -258,6 +349,7 @@ async function boot() {
       scaleSetting = settings.scale;
       layout();
     }
+    if (settings.nest && !grab) assignNest(settings.nest, true);
     if (typeof settings.mute === 'boolean') sound.muted = settings.mute;
   } catch (error) {
     console.warn('[startup] 读取外观设置失败，沿用默认值', error);
@@ -281,6 +373,7 @@ function frame() {
   }
 
   brain.update(dt, now, t);
+  keepNearNest(dt);
   cat.applyPose(dt, t);
 
   if (brain.silent !== lastSilent) {
@@ -296,6 +389,7 @@ function frame() {
     incomingReceipts.clear();
   }
   tickTouchResult();
+  tickTouchSignal();
   requestAnimationFrame(frame);
 }
 

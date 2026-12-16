@@ -3,6 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 const INVITE_TTL_MS = 30 * 60 * 1000;
 const MAX_FRAME_BYTES = 2048;
 const FREE_RELAY_LIMIT = 10;
+const CUDDLE_SIGNALS = new Set(['miss-you', 'cheer', 'goodnight']);
 const PUBLIC_UNLOCK_CODE = 'tietieguaibao';
 
 function json(data, status = 200) {
@@ -374,6 +375,7 @@ export class PairHub extends DurableObject {
       attachment.slot = slot;
       attachment.lastSentAt = 0;
       attachment.receipts = message.receipts === true;
+      attachment.signals = attachment.receipts && message.signals === true;
       socket.serializeAttachment(attachment);
       socket.send(JSON.stringify({
         type: 'ready',
@@ -413,9 +415,12 @@ export class PairHub extends DurableObject {
       }
       return;
     }
-    if (message.type !== 'cuddle' && message.type !== 'cuddle-test') return;
+    if (!['cuddle', 'cuddle-test', 'cuddle-signal'].includes(message.type)) return;
     const test = message.type === 'cuddle-test';
+    const isSignal = message.type === 'cuddle-signal';
+    const signal = isSignal && CUDDLE_SIGNALS.has(message.signal) ? message.signal : null;
     if (test && (!id || !attachment.receipts)) return;
+    if (isSignal && (!id || !attachment.signals || !signal)) return;
     const reply = (status) => { if (id && attachment.receipts) result(socket, id, status, test); };
     await this.ctx.blockConcurrencyWhile(async () => {
       const now = Date.now();
@@ -425,8 +430,11 @@ export class PairHub extends DurableObject {
       if (!record?.tokenHashes?.[1]) { reply('unpaired'); return; }
       const online = peers();
       if (!online.length) { reply('peer-offline'); return; }
-      const modern = online.filter(peer => peer.deserializeAttachment()?.receipts === true);
-      if (test && !modern.length) { reply('peer-upgrade'); return; }
+      const modern = online.filter(peer => {
+        const target = peer.deserializeAttachment() || {};
+        return target.receipts === true && (!isSignal || target.signals === true);
+      });
+      if ((test || isSignal) && !modern.length) { reply('peer-upgrade'); return; }
 
       const entitlement = await this.getEntitlement(record);
       const testKey = test ? `test-touch:${await this.ensureEntitlementId(record)}:${record.installationHashes?.[attachment.slot] || attachment.slot}` : null;
@@ -439,7 +447,10 @@ export class PairHub extends DurableObject {
         return;
       }
       const eventId = randomHex(12);
-      const payload = JSON.stringify({ type: 'cuddle', id: eventId, sentAt: now, test });
+      const payload = JSON.stringify({
+        type: 'cuddle', id: eventId, sentAt: now, test,
+        ...(signal ? { signal } : {}),
+      });
       // Send to the peer's current modern socket when possible. Duplicate sessions
       // must not each play the same touch or mislead the sender about receipt.
       const targets = modern.length ? modern : online;

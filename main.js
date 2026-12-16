@@ -3,6 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { randomUUID, randomBytes } = require('node:crypto');
 const { autoUpdater } = require('electron-updater');
+const { normalizeNest, shouldShowPet, makeForegroundFullscreenProbe } = require(path.join(__dirname, 'desktop-nest.cjs'));
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -13,6 +14,11 @@ let win = null;
 let tray = null;
 let quitting = false;
 let interactiveNow = false;
+let manualPetVisible = true;
+let petWindowReady = false;
+let foregroundFullscreen = false;
+let fullscreenProbe = null;
+let fullscreenTimer = null;
 
 const ARIA_ICON = path.join(__dirname, 'assets', 'aria-avatar.png');
 const LOGIN_LAUNCH_ARGS = ['--aria-background'];
@@ -22,9 +28,12 @@ function isBackgroundLaunch(args) {
 }
 
 const DEFAULT_CUDDLE_RELAY_URL = 'https://aria-cuddle-relay.xiexy2hi.workers.dev';
+const CUDDLE_SIGNALS = new Map([['miss-you', '想你'], ['cheer', '加油'], ['goodnight', '晚安']]);
 
 const settings = {
   scale: 1,
+  nest: null,
+  hideWhenFullscreen: true,
   mute: false,
   tonightAwake: false,
   openAtLogin: false,
@@ -48,6 +57,8 @@ function loadSettings() {
   } catch {
     /* 首次运行 */
   }
+  settings.nest = normalizeNest(settings.nest);
+  settings.hideWhenFullscreen = settings.hideWhenFullscreen !== false;
   if (!settings.cuddleRelayUrl) settings.cuddleRelayUrl = DEFAULT_CUDDLE_RELAY_URL;
 }
 
@@ -439,7 +450,8 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
   win.once('ready-to-show', () => {
-    win.showInactive();
+    petWindowReady = true;
+    updateFullscreen();
   });
   global.__win = win; // 诊断用：Node inspector 里可读窗口状态
 
@@ -451,6 +463,7 @@ function createWindow() {
   });
 
   win.on('closed', () => {
+    petWindowReady = false;
     win = null;
   });
 
@@ -467,10 +480,40 @@ function send(cmd, value) {
   if (win && !win.isDestroyed()) win.webContents.send('cmd', { cmd, value });
 }
 
+function reconcilePetVisibility() {
+  if (!petWindowReady || !win || win.isDestroyed()) return;
+  const shouldShow = shouldShowPet(manualPetVisible, settings.hideWhenFullscreen, foregroundFullscreen);
+  if (shouldShow && !win.isVisible()) win.showInactive();
+  else if (!shouldShow && win.isVisible()) win.hide();
+}
+
+function updateFullscreen() {
+  let next = false;
+  if (settings.hideWhenFullscreen && fullscreenProbe) {
+    try { next = fullscreenProbe(); } catch (error) {
+      console.warn('[desktop-nest] 无法读取前台窗口，保留桌宠可见状态', error.message);
+      fullscreenProbe = null;
+    }
+  }
+  foregroundFullscreen = next;
+  reconcilePetVisibility();
+}
+
+function startFullscreenWatch() {
+  if (process.platform !== 'win32' || process.argv.includes(ISOLATED_TEST_FLAG)) return;
+  try { fullscreenProbe = makeForegroundFullscreenProbe(); } catch (error) {
+    console.warn('[desktop-nest] 全屏检测初始化失败', error.message);
+  }
+  if (fullscreenProbe) {
+    updateFullscreen();
+    fullscreenTimer = setInterval(updateFullscreen, 350);
+    fullscreenTimer.unref();
+  }
+}
+
 function toggleVisible() {
-  if (!win) return;
-  if (win.isVisible()) win.hide();
-  else win.showInactive();
+  manualPetVisible = !manualPetVisible;
+  updateFullscreen();
 }
 
 function buildTray() {
@@ -492,6 +535,13 @@ function buildTray() {
     { label: '让它睡一会儿', click: () => send('sleep') },
     { label: '摸摸它', click: () => send('pet') },
     { label: '二丫和黑猫贴贴', click: () => send('cuddle') },
+    {
+      label: '贴贴暗号',
+      submenu: Array.from(CUDDLE_SIGNALS, ([signal, label]) => ({
+        label,
+        click: () => trySendCuddle(false, signal),
+      })),
+    },
     { type: 'separator' },
     {
       label: '大小',
@@ -617,7 +667,17 @@ ipcMain.handle('get-pet-settings', (event) => {
     event.senderFrame !== win.webContents.mainFrame) {
     throw new Error('只能从桌面猫主窗口读取外观设置');
   }
-  return { scale: settings.scale, mute: settings.mute };
+  return { scale: settings.scale, mute: settings.mute, ...(settings.nest ? { nest: settings.nest } : {}) };
+});
+
+ipcMain.on('desktop-nest-place', (event, value) => {
+  if (!win || win.isDestroyed() || event.sender !== win.webContents ||
+      event.senderFrame !== win.webContents.mainFrame) return;
+  const nest = normalizeNest(value);
+  if (!nest) return;
+  settings.nest = nest;
+  saveSettings();
+  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('cmd', { cmd: 'settings', value: { nest } });
 });
 
 ipcMain.handle('get-settings', (event) => {
@@ -666,42 +726,56 @@ ipcMain.on('cuddle-relay-event', (event, value = {}) => {
   if (value.type !== 'cuddle' || typeof value.id !== 'string' || value.id.length > 64) return;
   const sentAt = Number(value.sentAt);
   if (!Number.isFinite(sentAt) || Date.now() - sentAt > 30_000 || sentAt - Date.now() > 5_000) return;
-  send('remote-cuddle', { id: value.id, sentAt });
+  const signal = CUDDLE_SIGNALS.has(value.signal) ? value.signal : null;
+  send('remote-cuddle', { id: value.id, sentAt, ...(signal ? { signal } : {}) });
 });
 
 let pendingCuddle = null;
-function showCuddleResult(status, test = false) {
-  const value = { status, test };
+function showCuddleResult(status, test = false, signal = null) {
+  const value = { status, test, ...(signal ? { signal } : {}) };
   send('cuddle-result', value);
   if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('cmd', { cmd: 'cuddle-result', value });
 }
 function finishCuddle(status) {
   if (!pendingCuddle) return;
-  const { timeout, test } = pendingCuddle;
+  const { timeout, test, signal } = pendingCuddle;
   clearTimeout(timeout);
   pendingCuddle = null;
-  showCuddleResult(status, test);
+  showCuddleResult(status, test, signal);
 }
-function trySendCuddle(test) {
+function trySendCuddle(test, signal = null) {
+  if (signal !== null && (test || !CUDDLE_SIGNALS.has(signal))) return;
+  const report = (status) => showCuddleResult(status, test, signal);
   // Unpaired, normal patting remains a local-only interaction.
-  if (cuddleCredential?.pairComplete !== true) { if (test) showCuddleResult('unpaired', test); return; }
-  if (pendingCuddle) { if (test && !pendingCuddle.test) showCuddleResult('busy', test); return; }
-  if (!settings.syncCuddles) { if (test) showCuddleResult('paused', test); return; }
+  const explicit = test || signal !== null;
+  if (cuddleCredential?.pairComplete !== true) { if (explicit) report('unpaired'); return; }
+  if (pendingCuddle) {
+    if ((test && !pendingCuddle.test) || (signal && !pendingCuddle.signal)) report('busy');
+    return;
+  }
+  if (!settings.syncCuddles) { if (explicit) report('paused'); return; }
   if (cuddleStatus !== 'connected' || !win || win.isDestroyed()) {
-    showCuddleResult('local-offline', test);
+    report('local-offline');
     return;
   }
   const id = randomUUID();
   const timeout = setTimeout(() => finishCuddle('unconfirmed'), 8000);
-  pendingCuddle = { id, timeout, test };
-  showCuddleResult('sending', test);
-  win.webContents.send('cuddle-relay-send', { type: test ? 'cuddle-test' : 'cuddle', id });
+  pendingCuddle = { id, timeout, test, signal };
+  report('sending');
+  win.webContents.send('cuddle-relay-send', {
+    type: test ? 'cuddle-test' : signal ? 'cuddle-signal' : 'cuddle',
+    id,
+    ...(signal ? { signal } : {}),
+  });
 }
 ipcMain.on('send-cuddle', (event) => {
   if (win && !win.isDestroyed() && event.sender === win.webContents) trySendCuddle(false);
 });
 ipcMain.on('send-test-cuddle', (event) => {
   if (isSettingsSender(event)) trySendCuddle(true);
+});
+ipcMain.on('send-cuddle-signal', (event, signal) => {
+  if (isSettingsSender(event) && CUDDLE_SIGNALS.has(signal)) trySendCuddle(false, signal);
 });
 ipcMain.on('confirm-cuddle-render', (event, id) => {
   if (!win || win.isDestroyed() || event.sender !== win.webContents || typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) return;
@@ -867,10 +941,20 @@ ipcMain.handle('set-setting', (_e, key, value) => {
       installUpdate();
       break;
     case 'visible':
-      if (win && !win.isDestroyed()) {
-        if (value) win.showInactive();
-        else win.hide();
-      }
+      manualPetVisible = !!value;
+      updateFullscreen();
+      break;
+    case 'hideWhenFullscreen':
+      if (!isSettingsSender(_e)) throw new Error('只能从设置窗口修改全屏隐藏');
+      settings.hideWhenFullscreen = !!value;
+      saveSettings();
+      updateFullscreen();
+      break;
+    case 'resetNest':
+      if (!isSettingsSender(_e)) throw new Error('只能从设置窗口重置猫窝');
+      settings.nest = null;
+      saveSettings();
+      send('desktop-nest-reset');
       break;
     default:
       break;
@@ -901,6 +985,7 @@ app.on('second-instance', (_event, args) => {
 app.whenReady().then(() => {
   loadSettings();
   loadCuddleCredential();
+  startFullscreenWatch();
   createWindow();
   buildTray();
   applyLoginItem(settings.openAtLogin);
@@ -924,6 +1009,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  if (fullscreenTimer) clearInterval(fullscreenTimer);
   quitting = true;
 });
 

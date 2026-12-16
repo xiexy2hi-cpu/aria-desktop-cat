@@ -41,3 +41,7 @@
 
 「Aria 小猫咪」「Aria」及本项目的猫角色形象不授予商标权。
 fork 后请更换名称与形象，避免与原项目混淆。
+
+## Windows 前台窗口检测
+
+- [Koffi](https://koffi.dev/)，Koromix，MIT License。仅在 Windows 本机读取前台窗口的几何信息以识别全屏，不记录或发送窗口信息。依赖自身附带的许可位于其软件包内。

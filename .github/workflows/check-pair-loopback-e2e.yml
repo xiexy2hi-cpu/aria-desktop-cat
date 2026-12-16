@@ -21,8 +21,18 @@ jobs:
           cache: npm
       - name: Confirm production security policy before any test-only changes
         shell: pwsh
-        run: node --test tests/pet-startup.test.cjs tests/drag.test.cjs tests/cuddle-receipt.test.cjs
+        run: |
+          $testPaths = Get-ChildItem tests -Filter '*.test.cjs' | ForEach-Object FullName
+          node --test @testPaths
       - run: npm ci
+      - name: Verify Win32 full-screen detection with a real test window
+        shell: pwsh
+        run: |
+          $electron = Join-Path (Get-Location) 'node_modules/electron/dist/electron.exe'
+          $script = Join-Path (Get-Location) 'scripts/test-native-fullscreen.cjs'
+          $env:ELECTRON_ENABLE_LOGGING = '1'
+          $job = Start-Process -FilePath $electron -ArgumentList ('"{0}"' -f $script) -Wait -PassThru
+          if ($job.ExitCode -ne 0) { throw "Native fullscreen smoke failed: $($job.ExitCode)" }
       - name: Build isolated test installer
         shell: pwsh
         run: |
@@ -65,6 +75,14 @@ jobs:
             $clientB = Start-Process -FilePath $exe -ArgumentList '--aria-pair-test', ('--user-data-dir="{0}"' -f $profileB), '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9252' -PassThru
             node scripts/test-two-clients-loopback.mjs
             if ($LASTEXITCODE -ne 0) { Get-Content $workerLog,$workerErr; throw 'Two-client end-to-end test failed' }
+            Stop-Process -Id $clientA.Id -Force
+            Wait-Process -Id $clientA.Id -Timeout 10 -ErrorAction SilentlyContinue
+            $clientA = Start-Process -FilePath $exe -ArgumentList '--aria-pair-test', ('--user-data-dir="{0}"' -f $profileA), '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9251' -PassThru
+            node scripts/test-two-clients-loopback.mjs --verify-nest-restart
+            if ($LASTEXITCODE -ne 0) { throw 'Nest was not restored on launch' }
+            $report = Get-Content aria-pair-e2e-results.json -Raw | ConvertFrom-Json
+            $report | Add-Member -NotePropertyName nestRestoredAfterRestart -NotePropertyValue $true
+            $report | ConvertTo-Json -Depth 8 | Set-Content aria-pair-e2e-results.json
           } finally {
             foreach ($process in @($clientA,$clientB,$worker)) {
               if ($null -ne $process -and !$process.HasExited) { Stop-Process -Id $process.Id -Force }

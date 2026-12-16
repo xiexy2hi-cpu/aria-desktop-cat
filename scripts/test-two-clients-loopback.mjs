@@ -69,6 +69,19 @@ async function pat(p) {
   await mouse('mousePressed','left',1);
   await mouse('mouseReleased','left',0);
 }
+if (process.argv.includes('--verify-nest-restart')) {
+  try {
+    const p=await connect(9251,'index');
+    const v=await until(async()=>{
+      const r=await p.eval(`(() => document.getElementById('desktop-nest')?.hidden === false)()`);
+      if (!r) return false;
+      return p.eval("window.pet.getPetSettings()");
+    },'Nest not shown after restart');
+    assert.equal(v.nest?.edge,'left');
+    console.log('Saved left-edge nest restored by a new Aria process');
+  } finally {for(const c of conns)c.close()}
+  process.exit(0);
+}
 try {
   const [a,b,pa,pb]=await Promise.all([connect(9251,'settings'),connect(9252,'settings'),connect(9251,'index'),connect(9252,'index')]);
   await Promise.all([a,b].map(c=>until(()=>c.eval("Boolean(state?.version)"),'Settings booted')));
@@ -98,11 +111,46 @@ try {
   await pat(pa);await waitText(pa,'touch-result','TA 已收到');
   const normalFrame=await until(()=>receive(pb),'Peer rendered normal touch');
   await Promise.all([usage(a,1),usage(b,1)]);
+  const signals=[];
+  for(const [source,target,key,label,count] of [
+    [a,pb,'miss-you','想你',2], [b,pa,'cheer','加油',3], [a,pb,'goodnight','晚安',4],
+  ]){
+    await sleep(1100);
+    await source.eval(`document.querySelector('button[data-signal-choice="${key}"]').click()`);
+    await waitText(source,'signalStatus','TA 已收到');
+    const frame=await until(async()=>{
+      const v=await target.eval(`(() => {
+        const p=__pet, c=p.cat;
+        return {state:p.brain.state,signal:p.brain.cuddleSignal,label:document.getElementById('touch-signal')?.textContent,
+          sprite:Object.entries(c.debug.tex).find(([,v])=>v===c.quad.material.map)?.[0]};
+      })()`);
+      return v.state==='cuddle' && v.signal===key && v.label?.includes(label) && v.sprite;
+    },'Peer did not render signal '+key);
+    await Promise.all([usage(a,count),usage(b,count)]);
+    signals.push({key,frame,used:count});
+  }
   await pb.eval('window.pet.quit(); true').catch(()=>{});
   await until(()=>a.eval("state.relay.status==='connected' && !state.relay.peerOnline"),'A detects B closed');
   await sleep(1100);
-  await pat(pa);await waitText(pa,'touch-result','TA 不在线，未扣次数');await usage(a,1);
-  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',inviteReissueAndCopy:true,expiredInviteRejected:true,bothOnline:true,trials,repeatedTestRejected:true,normal:{frame:normalFrame,used:1},offline:{used:1,feedback:'TA 不在线，未扣次数'},productionChanged:false};
+  await pat(pa);await waitText(pa,'touch-result','TA 不在线，未扣次数');await usage(a,4);
+  const points=await pa.eval(`(() => {
+    const {brain,cat,camera}=__pet;
+    brain.x=0;brain.y=0;brain.setState('sit',120);
+    const v=cat.root.position.clone().set(0,.62,0).project(camera);
+    return {fromX:Math.round((v.x*.5+.5)*innerWidth),fromY:Math.round((.5-v.y*.5)*innerHeight),left:12,toY:Math.round(innerHeight*.55)};
+  })()`);
+  await sleep(70);
+  const sendMouse=(type,x,y,held)=>pa.call('Input.dispatchMouseEvent',{type,x,y,buttons:held?1:0,button:type==='mouseMoved'?'none':'left',clickCount:type==='mouseMoved'?0:1});
+  await sendMouse('mouseMoved',points.fromX,points.fromY,false);
+  await sendMouse('mousePressed',points.fromX,points.fromY,true);
+  await sendMouse('mouseMoved',points.left,points.toY,true);
+  await sendMouse('mouseReleased',points.left,points.toY,false);
+  await until(async()=>{
+    const p=await pa.eval('window.pet.getPetSettings()');
+    return p?.nest?.edge==='left' && await pa.eval("document.getElementById('desktop-nest')?.hidden === false");
+  },'Mouse edge drop did not save and display nest');
+  await usage(a,4); // dragging doesn't send to the other device
+  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',inviteReissueAndCopy:true,expiredInviteRejected:true,bothOnline:true,trials,repeatedTestRejected:true,normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,offline:{used:4,feedback:'TA 不在线，未扣次数'},productionChanged:false};
   writeFileSync('aria-pair-e2e-results.json',JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));
 }finally{for(const c of conns)c.close()}

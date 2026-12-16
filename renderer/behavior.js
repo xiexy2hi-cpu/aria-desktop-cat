@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DEFAULT_POSE } from './pose.js';
-import { heartTexture } from './textures.js';
+import { heartTexture, signalTexture } from './textures.js';
 
 // ---------------------------------------------------------------- 作息表
 // 参考真实猫的晨昏性节律：清晨/黄昏两次活跃高峰，白天长睡，少食多餐
@@ -215,20 +215,42 @@ export class PetBrain {
     this.onSound?.('purr');
   }
 
-  cuddle() {
-    this.remoteWakeRemaining = DURATION.cuddle[0];
-    this.setState('cuddle', DURATION.cuddle[0]);
-    this.spawnHearts(4);
-    if (!this.silent) this.onSound?.('purr');
+  cuddle(signal = null) {
+    const animation = ['miss-you', 'cheer', 'goodnight'].includes(signal) ? signal : null;
+    const duration = animation === 'goodnight' ? 4.8 : DURATION.cuddle[0];
+    this.remoteWakeRemaining = duration;
+    this.setState('cuddle', duration);
+    this.cuddleSignal = animation;
+    if (!animation || animation === 'miss-you') this.spawnHearts(4);
+    else this.spawnSignalFx(animation);
+    if (!this.silent && animation !== 'goodnight') this.onSound?.(animation === 'cheer' ? 'meow' : 'purr');
   }
 
-  remotePet() {
-    this.cuddle();
+  remotePet(signal = null) {
+    this.cuddle(signal);
   }
 
   meow() {
     this.spawnHearts(2);
     this.onSound?.('meow');
+  }
+
+  spawnSignalFx(signal) {
+    this.signalTextures ??= new Map();
+    if (!this.signalTextures.has(signal)) this.signalTextures.set(signal, signalTexture(signal));
+    const moon = signal === 'goodnight';
+    const points = moon ? [[0.43, 0.66, 0.48]] : [[-0.43, 1.18, 0.24], [0.43, 1.43, 0.31], [0.58, 0.92, 0.2]];
+    const side = this.x > this.bounds - 0.8 ? -1 : 1;
+    for (const [dx, dy, size] of points) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.signalTextures.get(signal), transparent: true, depthWrite: false,
+      }));
+      s.scale.setScalar(size);
+      s.position.set(this.x + dx * side, Math.max(0, this.y) + dy, 0.45);
+      s.userData = { life: moon ? 3.7 : 1.35, vx: moon ? 0 : dx * 0.25, vy: moon ? 0.055 : 0.45 };
+      this.fx.add(s);
+      this.hearts.push(s);
+    }
   }
 
   spawnHearts(n) {
@@ -653,7 +675,7 @@ export class PetBrain {
       h.userData.life -= dt;
       h.position.x += h.userData.vx * dt;
       h.position.y += h.userData.vy * dt;
-      h.material.opacity = Math.max(0, h.userData.life);
+      h.material.opacity = Math.min(1, Math.max(0, h.userData.life));
       if (h.userData.life <= 0) {
         this.fx.remove(h);
         h.material.dispose();
