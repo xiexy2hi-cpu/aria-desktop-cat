@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const port = process.env.CDP_PORT || 9241;
@@ -54,14 +56,37 @@ const mouse = (type, x, y, held) => call('Input.dispatchMouseEvent', {
   button: type === 'mouseMoved' ? 'none' : 'left',
   clickCount: type === 'mouseMoved' ? 0 : 1,
 });
-const inspect = () => evaluate(`(() => {
-  const {brain,cat} = __pet;
-  return {
+const out = process.env.ARIA_DRAG_SHOTS;
+if (out) mkdirSync(out, {recursive:true});
+const inspect = (direction='') => evaluate(`(() => {
+  const {brain,cat,renderer,scene,camera} = __pet;
+  const state = {
     state:brain.state, x:cat.root.position.x, y:cat.root.position.y, roll: cat.quad.rotation.z,
     sprite:Object.entries(cat.debug.tex).find(([,t])=>t===cat.quad.material.map)?.[0],
     scale:cat.quad.scale.y,
   };
+  const sign = ${JSON.stringify(direction === 'right' ? 1 : direction === 'left' ? -1 : 0)};
+  if (sign && state.sprite === 'drag_1' && sign * state.x > 1 && state.y > 1 && sign * state.roll < -.009) {
+    // Read the live WebGL canvas in the same tick as the validated pose.
+    renderer.render(scene,camera);
+    const stage=renderer.domElement;
+    const center=cat.root.position.clone(); center.y+=.65; center.project(camera);
+    const w=Math.min(580,stage.width), h=Math.min(400,stage.height);
+    const x=Math.round(Math.max(0,Math.min(stage.width-w,(center.x*.5+.5)*stage.width-w/2)));
+    const y=Math.round(Math.max(0,Math.min(stage.height-h,(.5-center.y*.5)*stage.height-h/2)));
+    const shot=document.createElement('canvas'); shot.width=w; shot.height=h;
+    const ctx=shot.getContext('2d');
+    ctx.fillStyle='#eef4fb'; ctx.fillRect(0,0,w,h);
+    ctx.drawImage(stage,x,y,w,h,0,0,w,h);
+    state.png=shot.toDataURL('image/png').split(',')[1];
+  }
+  return state;
 })()`);
+function save(name, state) {
+  if (out && state.png) writeFileSync(join(out,name), Buffer.from(state.png,'base64'));
+  delete state.png;
+}
+
 try {
   await until(() => evaluate('window.__pet?.cat.ready && Boolean(window.__pet?.cat.debug.tex.drag_1)'), 'Drag sprite did not load');
   const {x,y} = await evaluate(`(() => {
@@ -74,9 +99,10 @@ try {
   await mouse('mousePressed', x, y, true);
   await until(async () => { const s=await inspect(); return s.state==='drag' && s.sprite==='drag_1'; }, 'Mouse down did not render lifted pose');
   await mouse('mouseMoved', x + 105, y - 170, true);
-  const right=await until(async () => { const s=await inspect(); return s.x > 1 && s.y > 1 && s.roll < -0.009 && s; }, 'Right drag did not follow and lean');
+  const right=await until(async () => { const s=await inspect(out ? 'right' : ''); return s.x > 1 && s.y > 1 && s.roll < -0.009 && s; }, 'Right drag did not follow and lean');
   await mouse('mouseMoved', x - 105, y - 170, true);
-  const left=await until(async () => { const s=await inspect(); return s.x < -1 && s.y > 1 && s.roll > 0.009 && s; }, 'Left drag did not follow and lean');
+  const left=await until(async () => { const s=await inspect(out ? 'left' : ''); return s.x < -1 && s.y > 1 && s.roll > 0.009 && s; }, 'Left drag did not follow and lean');
+  save('Aria-drag-right.png',right); save('Aria-drag-left.png',left);
   await mouse('mouseReleased', x - 105, y - 170, false);
   const fall=await until(async () => { const s=await inspect(); return s.state==='fall' && s.sprite==='pounce_2' && s; }, 'Mouse release did not render falling frame');
   const landed=await until(async () => { const s=await inspect(); return s.state==='sit' && s.y===0 && s; },'Cat did not return to desktop');

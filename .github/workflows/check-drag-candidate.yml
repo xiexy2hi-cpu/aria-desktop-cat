@@ -32,6 +32,7 @@ jobs:
           $profile = Join-Path $env:RUNNER_TEMP 'AriaDragProfile'
           $process = Start-Process -FilePath (Join-Path $install 'Aria.exe') -ArgumentList '--aria-pair-test', ('--user-data-dir="{0}"' -f $profile), '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9241' -PassThru
           try {
+            $env:ARIA_DRAG_SHOTS = Join-Path $env:GITHUB_WORKSPACE "drag-shots"
             node scripts/test-packaged-drag.mjs
             if ($LASTEXITCODE -ne 0) { throw 'Packaged drag playback failed' }
           } finally {
@@ -41,5 +42,11 @@ jobs:
         with:
           name: Aria-drag-Windows-candidate
           path: dist/Aria-*-Setup.exe
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aria-drag-Windows-screenshots
+          path: drag-shots/*.png
           if-no-files-found: error
           retention-days: 7
