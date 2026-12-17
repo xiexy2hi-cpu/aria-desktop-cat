@@ -1,0 +1,55 @@
+#desktop-pair-controls > * {
+  position: fixed;
+  z-index: 3;
+  box-sizing: border-box;
+  color: #683f41;
+  font: 13px/1.4 "Microsoft YaHei", sans-serif;
+}
+#desktop-pair-controls [hidden] { display: none; }
+#desktop-pair-controls button {
+  border: 1px solid #c88880;
+  border-radius: 10px;
+  padding: 5px 10px;
+  background: #fff7ee;
+  color: #683f41;
+  box-shadow: 0 2px 6px #552d2926;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#desktop-pair-controls button:hover:not(:disabled) { background: #ffe9df; }
+#desktop-pair-controls button:disabled { cursor: progress; opacity: .65; }
+#desktop-pair-controls button:focus-visible, #desktop-pair-controls textarea:focus-visible {
+  outline: 2px solid #965b59;
+  outline-offset: 2px;
+}
+#desktop-pair-controls form {
+  width: min(285px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #c88880;
+  border-radius: 14px;
+  background: #fff7ee;
+  box-shadow: 0 3px 15px #552d2940;
+}
+#desktop-pair-controls label { font-weight: 600; }
+#desktop-pair-controls textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 8px 0 3px;
+  padding: 7px;
+  border: 1px solid #d4ada4;
+  border-radius: 7px;
+  font: inherit;
+  color: inherit;
+  background: white;
+  resize: vertical;
+  user-select: text;
+}
+#desktop-pair-controls footer { display: flex; gap: 7px; justify-content: flex-end; margin-top: 6px; }
+#desktop-pair-status { margin: 6px 0 0; overflow-wrap: anywhere; }
+#desktop-pair-status:empty { display: none; }
+#desktop-pair-controls button[data-part="submit"] { background: #a76964; color: white; }
+#desktop-pair-controls button[data-part="submit"]:hover:not(:disabled) { background: #915451; }

@@ -97,6 +97,13 @@
   .pair-roster li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
   .pair-roster li span:last-child { color: var(--dim); }
   .pair-roster li span[data-online="true"] { color: #8de6b4; }
+  [hidden] { display: none !important; }
+  .relay-form .hint { color: var(--dim); font-size: 12px; }
+  #relayAdvanced { margin-top: 10px; color: var(--dim); }
+  #testCuddleStatus, #signalStatus { min-height: 17px; }
+  #signalPanel { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
+  #signalPanel .relay-actions { flex-wrap: wrap; }
+  #signalPanel h4 { margin: 0 0 5px; font-size: 13px; }
   .license-line { display: flex; align-items: center; gap: 8px; }
   .license-line input {
     min-width: 0; flex: 1; border: 1px solid var(--line); border-radius: 8px;
@@ -140,6 +147,25 @@
   <section class="card">
     <div class="row">
       <div>
+        <div class="label">桌面猫窝</div>
+        <div class="hint" id="nestStatus">把猫拖到屏幕边缘再松手，Aria 会在那里记住自己的小窝。</div>
+      </div>
+      <div class="right"><button class="btn" id="resetNest" disabled>移除猫窝</button></div>
+    </div>
+    <div class="row">
+      <div>
+        <div class="label">全屏时自动隐藏</div>
+        <div class="hint">退出主屏全屏后自动回来。手动隐藏的小猫不会自己回来。</div>
+      </div>
+      <div class="right">
+        <label class="switch"><input type="checkbox" id="hideWhenFullscreen" aria-label="全屏时自动隐藏" /><span></span></label>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <div>
         <div class="label">跨国贴贴</div>
         <div class="hint">摸猫时通知对方；收到后会唤醒猫并显示贴贴反应，夜间无声</div>
       </div>
@@ -148,14 +174,17 @@
       </div>
     </div>
     <div class="relay-form">
-      <label for="relayUrl">Cloudflare Worker 地址</label>
-      <div class="relay-line">
-        <input id="relayUrl" type="url" placeholder="https://aria-cuddle-relay.xiexy2hi.workers.dev" />
-        <button class="btn accent" id="createInvite">生成邀请</button>
+      <div id="pairActions" class="seg" aria-label="选择配对方式">
+        <button type="button" id="chooseInvite" class="on" aria-pressed="true">邀请 TA</button>
+        <button type="button" id="chooseJoin" aria-pressed="false">我有邀请码</button>
       </div>
-      <label for="inviteOut">配对码与完整邀请</label>
-      <div class="hint" id="inviteCopyHint">请完整复制下方邀请（含标题、中继地址和配对码），无需删除任何文字。邀请 30 分钟内有效。</div>
-      <textarea id="inviteOut" rows="3" readonly aria-describedby="inviteCopyHint" placeholder="生成后，完整邀请会显示在这里"></textarea>
+      <div id="invitePanel">
+        <p class="hint">生成一条邀请，发给想贴贴的人。</p>
+        <button class="btn accent" id="createInvite">生成邀请</button>
+        <label for="inviteOut">配对码与完整邀请</label>
+        <div class="hint" id="inviteCopyHint">请完整复制下方邀请（含标题、中继地址和配对码），无需删除任何文字。邀请 30 分钟内有效。</div>
+        <textarea id="inviteOut" rows="3" readonly aria-describedby="inviteCopyHint" placeholder="生成后，完整邀请会显示在这里"></textarea>
+      </div>
       <div class="relay-status" id="cuddleStatus" aria-live="polite"></div>
       <section class="pair-roster" id="pairRoster" aria-labelledby="pairRosterTitle" hidden>
         <h3 id="pairRosterTitle">配对清单</h3>
@@ -163,18 +192,36 @@
           <li><span>本机</span><span id="pairLocalStatus"></span></li>
           <li><span>对方设备</span><span id="pairPeerStatus"></span></li>
         </ul>
+        <button type="button" class="btn accent" id="testCuddle">测试贴贴</button>
+        <p class="hint">本机可测试一次，不占用正式体验次数。请让 TA 打开新版 Aria。</p>
+        <div class="hint" id="testCuddleStatus" role="status"></div>
+        <div id="signalPanel">
+          <h4>贴贴暗号</h4>
+          <div class="relay-actions">
+            <button class="btn" type="button" data-signal-choice="miss-you">♥ 贴贴</button>
+            <button class="btn" type="button" data-signal-choice="cheer">✦ 加油</button>
+            <button class="btn" type="button" data-signal-choice="goodnight">☾ 晚安</button>
+          </div>
+          <p class="hint">双方需要新版 Aria；暗号和普通贴贴共用体验次数。</p>
+          <div class="hint" id="signalStatus" role="status"></div>
+        </div>
       </section>
-      <div class="relay-actions">
+      <div class="relay-actions" id="copyActions">
         <button class="btn" id="copyInvite">复制完整邀请</button>
         <span class="hint" id="inviteCopyStatus" aria-live="polite"></span>
       </div>
-      <label for="inviteIn">粘贴对方发来的完整邀请</label>
-      <textarea id="inviteIn" rows="3" placeholder="原样粘贴完整邀请，无需删除任何文字"></textarea>
-      <div class="hint">仅有配对码时也可直接粘贴，将使用上方的中继地址。</div>
-      <div class="relay-actions">
+      <div id="joinPanel" hidden>
+        <label for="inviteIn">粘贴对方发来的完整邀请</label>
+        <textarea id="inviteIn" rows="3" placeholder="原样粘贴完整邀请，无需删除任何文字"></textarea>
+        <div class="hint">只有配对码也可粘贴，默认使用官方中继。</div>
         <button class="btn accent" id="joinInvite">加入配对</button>
-        <button class="btn" id="unlinkCuddle">解除配对</button>
       </div>
+      <div id="unlinkActions"><button class="btn" id="unlinkCuddle">解除配对</button></div>
+      <details id="relayAdvanced">
+        <summary>高级设置</summary>
+        <label for="relayUrl">中继服务地址</label>
+        <input id="relayUrl" type="url" placeholder="https://aria-cuddle-relay.xiexy2hi.workers.dev" />
+      </details>
       <label for="licenseCode">免费体验与永久解锁</label>
       <div class="license-line">
         <input id="licenseCode" type="text" autocomplete="off" spellcheck="false" placeholder="输入永久解锁码" />
@@ -273,10 +320,24 @@
     }
   }
 
+  let pairOption = 'invite';
+  let testSending = false;
+  let signalSending = false;
+  const signalNames = new Map([['miss-you', '贴贴'], ['cheer', '加油'], ['goodnight', '晚安']]);
+  const testResults = {
+    sending: '正在测试…', received: '测试成功，TA 已收到。本次不扣体验次数。',
+    'peer-offline': 'TA 不在线，测试未发送。', 'local-offline': '本机未连上，测试未发送。',
+    'peer-upgrade': '请让 TA 更新 Aria 后再测试。', 'test-used': '本机已用过免费测试。',
+    paused: '请先开启贴贴同步。', unpaired: '请先完成配对。', busy: '上一条贴贴还在发送，请稍后再试。',
+    forwarded: '已转发，无法确认 TA 的旧版客户端收到。', unconfirmed: '没有收到确认；请检查双方是否在线并已更新。',
+  };
   function render() {
     document.querySelectorAll('[data-scale]').forEach((b) => {
       b.classList.toggle('on', Number(b.dataset.scale) === Number(state.scale));
     });
+    $('#hideWhenFullscreen').checked = state.hideWhenFullscreen !== false;
+    $('#resetNest').disabled = !state.nest;
+    $('#nestStatus').textContent = state.nest ? '小窝已保存，重开 Aria 也会记得。拖到另一侧可搬家。' : '把猫拖到屏幕边缘再松手，Aria 会在那里记住自己的小窝。';
     $('#openAtLogin').checked = !!state.openAtLogin;
     $('#mute').checked = !!state.mute;
     $('#tonight').checked = !!state.tonightAwake;
@@ -289,6 +350,22 @@
     $('#syncCuddles').checked = state.syncCuddles !== false;
     const relay = state.relay || { paired: false, status: 'unpaired' };
     const invitePending = relay.paired && relay.pairState !== 'paired';
+    const showInvite = invitePending || (!relay.paired && pairOption === 'invite');
+    $('#pairActions').hidden = relay.paired;
+    $('#invitePanel').hidden = !showInvite;
+    $('#copyActions').hidden = !showInvite;
+    $('#joinPanel').hidden = relay.paired || pairOption !== 'join';
+    $('#unlinkActions').hidden = !relay.paired;
+    $('#chooseInvite').classList.toggle('on', pairOption === 'invite');
+    $('#chooseInvite').setAttribute('aria-pressed', String(pairOption === 'invite'));
+    $('#chooseJoin').classList.toggle('on', pairOption === 'join');
+    $('#chooseJoin').setAttribute('aria-pressed', String(pairOption === 'join'));
+    const canSend = relay.status === 'connected' && relay.peerOnline && state.syncCuddles !== false;
+    $('#testCuddle').disabled = testSending || signalSending || !canSend;
+    document.querySelectorAll('[data-signal-choice]').forEach(button => {
+      button.disabled = signalSending || testSending || !canSend;
+    });
+    if (!relay.paired || invitePending) $('#signalStatus').textContent = '';
     $('#syncCuddles').disabled = !relay.paired || invitePending;
     $('#createInvite').disabled = relay.paired && !invitePending;
     $('#createInvite').textContent = invitePending ? '重新生成邀请' : '生成邀请';
@@ -307,7 +384,7 @@
     const expiryLabel = inviteExpiry > 0 ? new Date(inviteExpiry).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
     let relayMessage;
     if (!relay.paired) {
-      relayMessage = '未配对。生成邀请后发给对方。';
+      relayMessage = pairOption === 'join' ? '粘贴完整邀请即可加入。' : '未配对。生成邀请后发给对方。';
     } else if (invitePending) {
       relayMessage = inviteExpiry > Date.now()
         ? `等待对方加入，邀请有效至 ${expiryLabel}；可以重新生成并让旧邀请失效。`
@@ -369,10 +446,23 @@
     render();
   }
 
+  $('#hideWhenFullscreen').addEventListener('change', (e) => set('hideWhenFullscreen', e.target.checked));
+  $('#resetNest').addEventListener('click', () => set('resetNest', true));
   $('#openAtLogin').addEventListener('change', (e) => set('openAtLogin', e.target.checked));
   $('#mute').addEventListener('change', (e) => set('mute', e.target.checked));
   $('#tonight').addEventListener('change', (e) => set('tonightAwake', e.target.checked));
   $('#autoUpdate').addEventListener('change', (e) => set('autoUpdate', e.target.checked));
+  $('#chooseInvite').addEventListener('click', () => { pairOption = 'invite'; render(); });
+  $('#chooseJoin').addEventListener('click', () => { pairOption = 'join'; render(); $('#inviteIn').focus(); });
+  $('#testCuddle').addEventListener('click', () => {
+    testSending = true;
+    $('#testCuddleStatus').textContent = testResults.sending;
+    render();
+    window.pet.sendTestCuddle();
+  });
+  document.querySelectorAll('[data-signal-choice]').forEach(button => {
+    button.addEventListener('click', () => window.pet.sendCuddleSignal(button.dataset.signalChoice));
+  });
   $('#syncCuddles').addEventListener('change', (e) => set('syncCuddles', e.target.checked));
   $('#checkUpdate').addEventListener('click', () => set('checkUpdate', true));
   $('#installUpdate').addEventListener('click', () => set('installUpdate', true));
@@ -455,6 +545,26 @@
     }
     if (payload.cmd === 'update-state') {
       state = { ...state, update: payload.value };
+      render();
+    }
+    if (payload.cmd === 'cuddle-result' && payload.value?.test === true) {
+      testSending = payload.value.status === 'sending';
+      $('#testCuddleStatus').textContent = testResults[payload.value.status] || '未确认测试结果。';
+      render();
+    }
+    if (payload.cmd === 'cuddle-result' && signalNames.has(payload.value?.signal)) {
+      const { signal, status } = payload.value;
+      const name = signalNames.get(signal);
+      signalSending = status === 'sending';
+      const messages = {
+        sending: `正在发送「${name}」…`, received: `TA 已收到「${name}」。`,
+        'peer-offline': 'TA 不在线，未扣次数。', 'local-offline': '本机未连上，暗号未发送。',
+        'peer-upgrade': 'TA 需要更新 Aria 才能收到暗号，未扣次数。',
+        limit: '免费体验次数已用完。', busy: '上一条贴贴还在发送，请稍后再试。',
+        paused: '请先开启贴贴同步。', unpaired: '请先完成配对。',
+        unconfirmed: '未确认送达，请查看剩余次数。',
+      };
+      $('#signalStatus').textContent = messages[status] || '未确认送达。';
       render();
     }
     if (payload.cmd === 'cuddle-state') {

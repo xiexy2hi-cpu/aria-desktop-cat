@@ -47,7 +47,7 @@ function call(method, params) {
   });
 }
 async function evaluate(expression) {
-  const r = await call('Runtime.evaluate', {expression, returnByValue:true});
+  const r = await call('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true});
   if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
   return r.result.value;
 }
@@ -108,7 +108,33 @@ try {
   const landed=await until(async () => { const s=await inspect(); return s.state==='sit' && s.y===0 && s; },'Cat did not return to desktop');
   assert.equal(landed.roll,0); assert.equal(landed.scale,1);
   for(let i=0;i<5;i++){ await wait(35); const s=await inspect(); assert.equal(s.y,0); assert.equal(s.scale,1); }
-  console.log(JSON.stringify({right,left,fall,landed},null,2));
+  const ghost = () => evaluate("document.querySelector('#desktop-nest-preview').hidden");
+  const savedNest = () => evaluate('window.pet.getPetSettings().then(settings=>settings.nest)');
+  const initiallySaved = await savedNest();
+  assert.equal(await ghost(), true);
+  const landedAt = await evaluate(`(() => {
+    const {cat, camera} = __pet;
+    const p = cat.root.getWorldPosition(cat.root.position.clone());
+    p.y += .62;
+    p.project(camera);
+    return {x:Math.round((p.x*.5+.5)*innerWidth), y:Math.round((.5-p.y*.5)*innerHeight)};
+  })()`);
+  await mouse('mouseMoved', landedAt.x, landedAt.y, false);
+  await mouse('mousePressed', landedAt.x, landedAt.y, true);
+  await mouse('mouseMoved', 12, Math.round(y / 2), true);
+  await until(async () => !(await ghost()), 'Edge drag did not show nest preview');
+  assert.deepEqual(await savedNest(), initiallySaved);
+  await mouse('mouseMoved', x, Math.round(y / 2), true);
+  await until(ghost, 'Nest preview did not clear away from edge');
+  await mouse('mouseMoved', 12, Math.round(y / 2), true);
+  await until(async () => !(await ghost()), 'Returning to edge did not redraw preview');
+  await mouse('mouseReleased', 12, Math.round(y / 2), false);
+  await until(ghost, 'Nest preview did not clear on release');
+  const nest = await until(async () => {
+    const placed = await savedNest();
+    return placed?.edge === 'left' && placed;
+  }, 'Valid edge drop was not saved');
+  console.log(JSON.stringify({right,left,fall,landed,nest},null,2));
 } finally {
   ws.close();
 }

@@ -141,8 +141,19 @@ export function createFramesCat() {
         return SET.groom[Math.floor(t * 1.5) % 3];
       case 'pet':
         return SET.pet[Math.floor(t * 2.6) % 2];
-      case 'cuddle':
-        return SET.cuddle[Math.floor((brain?.stateT ?? t) * 1.25) % SET.cuddle.length];
+      case 'cuddle': {
+        const age = brain?.stateT ?? t;
+        if (brain.cuddleSignal === 'cheer') {
+          if (age >= 2.1) return 'sit_1';
+          const beat = (age % 0.70) / 0.70;
+          return beat < 0.15 ? 'pounce_1' : beat < 0.78 ? 'pounce_2' : 'pounce_3';
+        }
+        if (brain.cuddleSignal === 'goodnight') {
+          if (age < 0.75) return age < 0.35 ? 'stretch_1' : 'stretch_2';
+          return SET.sleep[Math.floor((age - 0.75) * 2) % SET.sleep.length];
+        }
+        return SET.cuddle[Math.floor(age * 1.25) % SET.cuddle.length];
+      }
       case 'stretch': {
         const k = brain && brain.duration > 0 ? brain.stateT / brain.duration : 0.5;
         return k < 0.45 ? 'stretch_1' : 'stretch_2';
@@ -193,13 +204,19 @@ export function createFramesCat() {
     // 朝向：素材朝右，yaw>0（向右走）用原图，yaw<0（向左走）镜像
     const yaw = pose.yaw || 0;
     if (Math.abs(yaw) > 0.18) lastFlip = yaw < 0;
-    const cuddleBreath = st === 'cuddle' ? 1 + Math.sin(t * 4.2) * 0.012 : 1;
+    const signal = st === 'cuddle' ? brain.cuddleSignal : null;
+    const age = brain?.stateT || 0;
+    const beat = (age % 0.70) / 0.70;
+    const cheerHop = signal === 'cheer' && age < 2.1 && beat >= 0.15 && beat < 0.78
+      ? Math.sin(Math.PI * (beat - 0.15) / 0.63) * 0.29 : 0;
+    const cuddleBreath = st === 'cuddle'
+      ? 1 + Math.sin(t * (signal === 'goodnight' ? 2.2 : 4.2)) * 0.012 : 1;
     quad.scale.set(lastFlip ? -cuddleBreath : cuddleBreath, cuddleBreath, 1);
     const liftRoll = st === 'drag' ? (pose.bodyRoll || 0) : 0;
     const pivot = WORLD * 0.28; // Upper-body grab pivot, not the image center.
     quad.rotation.z = liftRoll;
     quad.position.x = Math.sin(liftRoll) * pivot;
-    quad.position.y = QUAD_Y + pivot * (1 - Math.cos(liftRoll)) +
+    quad.position.y = QUAD_Y + pivot * (1 - Math.cos(liftRoll)) + cheerHop +
       (st === 'cuddle' ? Math.sin(t * 4.2) * 0.006 : 0);
 
     // 影子

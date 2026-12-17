@@ -8,6 +8,7 @@
     />
     <title>Aria小猫咪</title>
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="desktop-pair.css" />
     <script type="importmap">
       {
         "imports": {
@@ -17,7 +18,14 @@
     </script>
   </head>
   <body>
+    <div id="desktop-nest" aria-hidden="true" hidden></div>
     <canvas id="stage"></canvas>
+    <button id="pair-phone" type="button" aria-label="复制贴贴配对邀请" title="复制贴贴配对邀请" hidden>
+      <img src="../assets/pair-phone.svg" alt="" draggable="false" />
+    </button>
+    <div id="pair-phone-speech" role="status" hidden></div>
+    <div id="touch-result" role="status" hidden></div>
+    <div id="touch-signal" role="status" hidden></div>
     <script type="module" src="./app.js"></script>
   </body>
 </html>

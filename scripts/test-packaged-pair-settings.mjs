@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import {setTimeout as wait} from 'node:timers/promises';
+
+const port = process.env.CDP_PORT || 9241;
+let target;
+for (let i=0;i<50&&!target;i++) {
+  try {
+    target=(await (await fetch('http://127.0.0.1:'+port+'/json')).json())
+      .find(p=>p.type==='page'&&p.url.endsWith('/renderer/settings.html'));
+  } catch {}
+  if(!target) await wait(350);
+}
+assert.ok(target,'settings window not available');
+const s=new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((resolve,reject)=>{
+  s.addEventListener('open',resolve,{once:true});s.addEventListener('error',reject,{once:true});
+});
+try {
+  const r=await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('settings query timed out')),5000);
+    s.addEventListener('message',e=>{
+      const v=JSON.parse(e.data);
+      if(v.id!==1)return;
+      clearTimeout(timer);
+      if(v.error||v.result.exceptionDetails) reject(new Error(JSON.stringify(v.error||v.result.exceptionDetails)));
+      else resolve(v.result.result.value);
+    });
+    s.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{returnByValue:true,expression:`(() => {
+      const q = id=>document.getElementById(id);
+      const visible = id=>q(id).getBoundingClientRect().height>0;
+      const baseline=visible('invitePanel')&&!visible('joinPanel');
+      q('chooseJoin').click();
+      const join=visible('joinPanel')&&!visible('invitePanel')&&document.activeElement===q('inviteIn');
+      q('chooseInvite').click();
+      const invite=visible('invitePanel')&&!visible('joinPanel');
+      // Fixture only: the relay transition is separately exercised against actual Worker handlers.
+      state={...state,relay:{paired:true,pairState:'paired',status:'connected',peerOnline:true}};
+      render();
+      const paired=visible('pairRoster')&&!visible('pairActions')&&!q('testCuddle').disabled;
+      state.relay={...state.relay,peerOnline:false}; render();
+      const offline=q('testCuddle').disabled;
+      return {baseline,join,invite,paired,offline};
+    })()`}}));
+  });
+  assert.deepEqual(r,{baseline:true,join:true,invite:true,paired:true,offline:true});
+  console.log(JSON.stringify(r));
+} finally {s.close();}

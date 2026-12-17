@@ -1,6 +1,6 @@
 {
   "name": "desktop-cat",
-  "version": "0.3.1",
+  "version": "0.4.1-rc.1",
   "private": true,
   "description": "Aria小猫咪 - 圆润卡通风格的 Windows 桌面宠物",
   "main": "main.js",
@@ -17,20 +17,35 @@
     "productName": "Aria",
     "electronDist": "node_modules/electron/dist",
     "copyright": "Copyright © 2026 Aria 小猫咪项目作者",
-    "directories": { "output": "dist" },
+    "directories": {
+      "output": "dist"
+    },
     "files": [
       "main.js",
+      "desktop-nest.cjs",
       "preload.js",
       "renderer/**/*",
       "assets/**/*",
       "LICENSE",
+      "NOTICE.md",
       "FREE-BETA-LICENSE.md",
       "package.json"
     ],
     "asar": true,
-    "asarUnpack": ["assets/**"],
+    "asarUnpack": [
+      "assets/**",
+      "node_modules/koffi/**",
+      "node_modules/@koromix/**"
+    ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "assets/aria-avatar.png",
       "artifactName": "Aria-DesktopCat-${version}-Setup.${ext}"
     },
@@ -42,15 +57,19 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Aria",
-      "installerLanguages": ["zh_CN"],
+      "installerLanguages": [
+        "zh_CN"
+      ],
       "language": "2052",
       "deleteAppDataOnUninstall": false
     },
-    "publish": [{
-      "provider": "github",
-      "owner": "xiexy2hi-cpu",
-      "repo": "aria-desktop-cat"
-    }]
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "xiexy2hi-cpu",
+        "repo": "aria-desktop-cat"
+      }
+    ]
   },
   "devDependencies": {
     "electron": "^33.4.11",
@@ -58,6 +77,7 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
+    "koffi": "3.5.0",
     "three": "^0.170.0"
   }
 }
