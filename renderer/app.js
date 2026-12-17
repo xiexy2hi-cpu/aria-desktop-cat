@@ -1,8 +1,11 @@
+import { makeDesktopPairControls } from './desktop-pair.mjs';
 import * as THREE from 'three';
 import { createFramesCat } from './catFrames.js';
 import { PetBrain } from './behavior.js';
 import { Sound } from './audio.js';
 import { edgeDrop, nestWorld } from './nest.mjs';
+import { mountNestPreview, nestLift, paintNest } from './nest-preview.mjs';
+import { makeSignalMenu, signalLabels } from './signals-menu.mjs';
 
 const canvas = document.getElementById('stage');
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: false, powerPreference: 'high-performance' });
@@ -49,6 +52,8 @@ let interactive = false;
 let silentNow = false;
 let nestAnchor = null;
 let nestAt = null;
+const nestPad = document.getElementById('desktop-nest');
+const nestPreview = mountNestPreview(nestPad, (x, lift) => worldToScreen(x, lift - petLayer.position.y));
 
 function layout() {
   const w = window.innerWidth;
@@ -68,24 +73,14 @@ function layout() {
   camera.updateMatrixWorld(true);
   brain.setBounds(halfW - 0.9);
   layoutNest();
+  nestPreview.hide();
 }
 
 function layoutNest() {
   nestAt = nestWorld(nestAnchor, brain.bounds, innerHeight, ppu);
   // Give the raised bed's front wall room below the cat's feet at the taskbar.
-  const base = Math.max(4, innerHeight * 0.006);
-  const bedClearance = Math.max(0, Math.ceil(ppu * 0.45) * 0.25 + 2 - base);
-  petLayer.position.y = nestAt ? Math.max(nestAt.y, bedClearance / ppu) : 0;
-  const pad = document.getElementById('desktop-nest');
-  if (!pad) return;
-  pad.hidden = !nestAt;
-  if (nestAt) {
-    const p = worldToScreen(nestAt.x, 0);
-    pad.style.left = p.x + 'px';
-    pad.style.top = p.y + 'px';
-    pad.style.width = Math.ceil(ppu * 1.78) + 'px';
-    pad.style.height = Math.ceil(ppu * 0.45) + 'px';
-  }
+  petLayer.position.y = nestLift(nestAt, innerHeight, ppu);
+  paintNest(nestPad, nestAt, nestAt && worldToScreen(nestAt.x, 0), ppu);
 }
 
 function assignNest(anchor, initial = false) {
@@ -134,6 +129,7 @@ function catHit(px, py) {
   return Math.abs(px - s.x) < 0.60 * ppu && Math.abs(py - s.y) < 0.66 * ppu;
 }
 
+const desktopPairControls = makeDesktopPairControls({ doc: document, api: window.pet });
 const phone = document.getElementById('pair-phone');
 const phoneSpeech = document.getElementById('pair-phone-speech');
 let desktopPairKnown = false;
@@ -151,8 +147,10 @@ function setDesktopInviteState(value) {
   if (typeof value?.paired !== 'boolean') return;
   desktopPairKnown = true;
   desktopPaired = value.paired;
+  desktopPairControls.setPairState(value);
 }
 function phoneHit(px, py) {
+  if (desktopPairControls.hit(px, py)) return true;
   if (!phone || phone.hidden) return false;
   const box = phone.getBoundingClientRect();
   return px >= box.left && px < box.right && py >= box.top && py < box.bottom;
@@ -177,6 +175,12 @@ function tickDesktopPhone() {
     phone.style.left = Math.round(Math.max(6, Math.min(innerWidth - width - 6, pt.x + dx))) + 'px';
     phone.style.top = Math.round(Math.max(6, Math.min(innerHeight - height - 2, pt.y - height / 2))) + 'px';
   }
+  desktopPairControls.update({
+    phoneBox: phone.hidden ? null : phone.getBoundingClientRect(),
+    catPoint: worldToScreen(cat.root.position.x, cat.root.position.y + 1.55),
+    catVisible: !!cat.ready && cat.root.visible && !grab,
+    width: innerWidth, height: innerHeight,
+  });
   if (speechUntil && performance.now() >= speechUntil) {
     phoneSpeech.hidden = true;
     speechUntil = 0;
@@ -213,6 +217,11 @@ function setInteractive(v) {
   window.pet?.setInteractive(v);
 }
 
+const signalMenu = makeSignalMenu(document, (signal) => {
+  if (desktopPaired) window.pet?.sendCuddleSignal?.(signal);
+  setInteractive(catHit(lastPointer.x, lastPointer.y) || phoneHit(lastPointer.x, lastPointer.y));
+});
+
 // ---------------- 输入 ----------------
 let grab = null;
 const DRAG_THRESHOLD = 6;
@@ -225,12 +234,13 @@ function sendLocalCuddle() {
   window.pet?.sendCuddle?.();
 }
 
-function moveGrab(e) {
+function moveGrab(e, showPreview = true) {
   if (!grab.moved && Math.hypot(e.clientX - grab.px, e.clientY - grab.py) < DRAG_THRESHOLD) return;
   grab.moved = true;
   const w = screenToWorld(e.clientX, e.clientY);
   brain.x = Math.max(-brain.bounds, Math.min(brain.bounds, w.x + grab.offsetX));
   brain.y = Math.max(0, w.y + grab.offsetY);
+  if (showPreview) nestPreview.move(e.clientX, e.clientY, window.innerWidth, window.innerHeight, ppu, brain.bounds);
 }
 
 window.addEventListener('pointermove', (e) => {
@@ -240,10 +250,13 @@ window.addEventListener('pointermove', (e) => {
     setInteractive(true);
     return;
   }
-  setInteractive(catHit(e.clientX, e.clientY) || phoneHit(e.clientX, e.clientY));
+  if (signalMenu.isOpen() && !signalMenu.inZone(e.clientX, e.clientY)) signalMenu.close();
+  setInteractive(signalMenu.isOpen() || catHit(e.clientX, e.clientY) || phoneHit(e.clientX, e.clientY));
 });
 
 window.addEventListener('pointerdown', (e) => {
+  if (signalMenu.contains(e.target)) return;
+  if (e.button === 0) signalMenu.close();
   if (grab || e.button !== 0 || phoneHit(e.clientX, e.clientY) || !catHit(e.clientX, e.clientY)) return;
   const w = screenToWorld(e.clientX, e.clientY);
   grab = {
@@ -260,7 +273,8 @@ window.addEventListener('pointerdown', (e) => {
 
 function endGrab(e, cancelled = false) {
   if (!grab || (e.pointerId != null && grab.id !== e.pointerId)) return;
-  if (!cancelled) moveGrab(e);
+  if (!cancelled) moveGrab(e, false);
+  nestPreview.hide();
   const moved = grab.moved;
   grab = null;
   if (!cancelled && !moved) {
@@ -283,28 +297,50 @@ window.addEventListener('pointercancel', (e) => endGrab(e, true));
 window.addEventListener('lostpointercapture', (e) => endGrab(e, true));
 window.addEventListener('blur', (e) => endGrab(e, true));
 
+window.addEventListener('contextmenu', (e) => {
+  if (signalMenu.contains(e.target)) { e.preventDefault(); return; }
+  if (grab || !desktopPaired || !cat.ready || !catHit(e.clientX, e.clientY)) return;
+  e.preventDefault();
+  const position = worldToScreen(cat.root.position.x, cat.root.position.y + 0.62);
+  signalMenu.open({ width: window.innerWidth, height: window.innerHeight }, {
+    x: position.x, left: position.x - 0.60 * ppu, right: position.x + 0.60 * ppu,
+    top: position.y - 0.66 * ppu, bottom: position.y + 0.66 * ppu,
+  });
+  setInteractive(true);
+});
+function dismissSignalMenu() {
+  if (!signalMenu.isOpen()) return;
+  signalMenu.close();
+  setInteractive(!grab && (catHit(lastPointer.x, lastPointer.y) || phoneHit(lastPointer.x, lastPointer.y)));
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && signalMenu.isOpen()) {
+    e.preventDefault();
+    dismissSignalMenu();
+  }
+});
+window.addEventListener('blur', dismissSignalMenu);
+window.addEventListener('resize', dismissSignalMenu);
+
 window.addEventListener('dblclick', (e) => {
-  if (!phoneHit(e.clientX, e.clientY) && catHit(e.clientX, e.clientY)) brain.cuddle();
+  if (!signalMenu.contains(e.target) && !phoneHit(e.clientX, e.clientY) && catHit(e.clientX, e.clientY)) brain.cuddle();
 });
 
 // 鼠标离开窗口时兜底恢复穿透
 window.addEventListener('pointerleave', () => {
+  nestPreview.hide();
+  signalMenu.close();
   if (!grab) setInteractive(false);
 });
 setInterval(() => {
   if (!interactive) return;
-  if (grab || phoneHit(lastPointer.x, lastPointer.y)) return;
+  if (grab || signalMenu.isOpen() || phoneHit(lastPointer.x, lastPointer.y)) return;
   setInteractive(false);
 }, 4000);
 
 // ---------------- 与主进程通信 ----------------
 // 托盘/主进程下发的命令：集中在这里，便于测试时直接调用
 const incomingReceipts = new Set();
-const signalLabels = new Map([
-  ['miss-you', { tag: '想你', art: '♥ 想你' }],
-  ['cheer', { tag: '加油', art: '✦ 加油' }],
-  ['goodnight', { tag: '晚安', art: '☾ 晚安' }],
-]);
 const resultLabels = {
   sending: '正在发送贴贴…', received: 'TA 已收到',
   'peer-offline': 'TA 不在线，未扣次数', 'local-offline': '本机未连上，未发送',
@@ -388,12 +424,14 @@ function handleCommand({ cmd, value } = {}) {
       break;
     case 'desktop-invite-state':
       setDesktopInviteState(value);
+      if (!desktopPaired) dismissSignalMenu();
       break;
     case 'desktop-nest-reset':
       assignNest(null);
       if (!grab && brain.y > 0) brain.drop();
       break;
     case 'cuddle-result':
+      desktopPairControls.onResult(value);
       showTouchResult(value);
       break;
     case 'meow':

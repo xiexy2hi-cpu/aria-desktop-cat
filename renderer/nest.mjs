@@ -2,6 +2,7 @@ const clamp = (x, low = 0, high = 1) => Math.min(high, Math.max(low, x));
 
 export function edgeDrop(x, y, width, height, scalePx) {
   if (!Number.isFinite(x) || !Number.isFinite(y) || width <= 0 || height <= 0) return null;
+  if (!(x >= 0 && x <= width && y >= 0 && y <= height)) return null;
   const zone = Math.min(84, scalePx * 1.5, Math.min(width, height) / 5);
   const choices = [
     [x, 'left', y / height], [width - x, 'right', y / height],

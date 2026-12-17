@@ -28,7 +28,7 @@ function isBackgroundLaunch(args) {
 }
 
 const DEFAULT_CUDDLE_RELAY_URL = 'https://aria-cuddle-relay.xiexy2hi.workers.dev';
-const CUDDLE_SIGNALS = new Map([['miss-you', '想你'], ['cheer', '加油'], ['goodnight', '晚安']]);
+const CUDDLE_SIGNALS = new Map([['miss-you', '贴贴'], ['cheer', '加油'], ['goodnight', '晚安']]);
 
 const settings = {
   scale: 1,
@@ -773,10 +773,12 @@ ipcMain.on('send-cuddle', (event) => {
   if (win && !win.isDestroyed() && event.sender === win.webContents) trySendCuddle(false);
 });
 ipcMain.on('send-test-cuddle', (event) => {
-  if (isSettingsSender(event)) trySendCuddle(true);
+  if (isSettingsSender(event) || isDesktopPetSender(event)) trySendCuddle(true);
 });
 ipcMain.on('send-cuddle-signal', (event, signal) => {
-  if (isSettingsSender(event) && CUDDLE_SIGNALS.has(signal)) trySendCuddle(false, signal);
+  const fromDesktop = win && !win.isDestroyed() && event.sender === win.webContents
+    && event.senderFrame === win.webContents.mainFrame;
+  if ((fromDesktop || isSettingsSender(event)) && CUDDLE_SIGNALS.has(signal)) trySendCuddle(false, signal);
 });
 ipcMain.on('confirm-cuddle-render', (event, id) => {
   if (!win || win.isDestroyed() || event.sender !== win.webContents || typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) return;
@@ -891,13 +893,19 @@ ipcMain.handle('desktop-copy-pair-invite', async (event) => {
   });
 });
 
-ipcMain.handle('cuddle-join-invite', async (event, rawInvite) => {
-  if (!isSettingsSender(event)) throw new Error('只能从设置窗口加入配对');
+async function joinCuddleInvite(rawInvite, fromDesktop = false) {
+  if (typeof rawInvite !== 'string' || rawInvite.length > 2048) throw new Error('邀请太长或格式不对，请重新复制完整邀请');
   const value = await withInviteAction(async () => {
-    if (cuddleCredential) throw new Error('已经配对；请先解除当前配对');
+    if (cuddleCredential?.pairComplete === true) throw new Error('已经配对；请先解除当前配对');
+    if (cuddleCredential) throw new Error('你已发出邀请。请让 TA 接受，或先在设置里取消自己的邀请');
     if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows 安全存储不可用，无法安全保存贴贴配对凭据');
     const { rawUrl, inviteCode } = parseCuddleInvite(rawInvite, settings.cuddleRelayUrl);
     const baseUrl = relayUrl(rawUrl);
+    // Avoid contacting an unexpected relay copied into the desktop overlay.
+    // The Settings window still supports intentionally configured relays.
+    if (fromDesktop && baseUrl !== relayUrl(settings.cuddleRelayUrl)) {
+      throw new Error('邀请使用了其他中继，请到设置中确认后再加入');
+    }
     try {
       const result = validatePairCredentials(await relayPost(baseUrl, '/v1/pair/join', {
         inviteCode,
@@ -906,7 +914,7 @@ ipcMain.handle('cuddle-join-invite', async (event, rawInvite) => {
       saveCuddleCredential({ relayUrl: baseUrl, pairId: result.pairId, deviceToken: result.deviceToken, pairComplete: true });
       setCuddleStatus('connecting');
       sendCuddleRelayConfig();
-      return { relay: cuddleSnapshot() };
+      return fromDesktop ? { paired: true } : { relay: cuddleSnapshot() };
     } catch (error) {
       setCuddleStatus('error', { error: error.message });
       throw error;
@@ -914,6 +922,16 @@ ipcMain.handle('cuddle-join-invite', async (event, rawInvite) => {
   });
   if (value.status === 'busy') throw new Error('正在准备配对邀请，请稍后再试');
   return value;
+}
+
+ipcMain.handle('cuddle-join-invite', (event, rawInvite) => {
+  if (!isSettingsSender(event)) throw new Error('只能从设置窗口加入配对');
+  return joinCuddleInvite(rawInvite);
+});
+
+ipcMain.handle('desktop-join-pair-invite', (event, rawInvite) => {
+  if (!isDesktopPetSender(event)) throw new Error('只能从桌面猫加入配对');
+  return joinCuddleInvite(rawInvite, true);
 });
 
 ipcMain.handle('cuddle-unlink', async (event) => {

@@ -4,11 +4,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const load = p => fs.readFileSync(require('node:path').join(__dirname, '..', p), 'utf8').replace(/\r/g, '');
 
-function setup() {
+function setup({ edgeDrop = () => null, nestPreview = { move() {}, hide() {} } } = {}) {
   const app = load('renderer/app.js');
   const behavior = load('renderer/behavior.js');
   const frames = load('renderer/catFrames.js');
-  const events = new Map(), sounds = [];
+  const events = new Map(), sounds = [], assigned = [], saved = [];
   const vec = () => ({set() {}});
   let sent = 0, pet = 0, frame;
   const c = vm.createContext({DEFAULT_POSE: {}, console});
@@ -17,9 +17,12 @@ function setup() {
     pose: {}, x: 0, y: 0, bounds: 8, pet: () => pet++, onSound: s => sounds.push(s),
   });
   Object.assign(c, {
-    brain, edgeDrop: () => null, ppu:66, window: {addEventListener: (k, f) => events.set(k, f)}, catHit: () => true, phoneHit: () => false,
+    brain, edgeDrop, nestPreview, ppu:66,
+    window: {innerWidth:1600, innerHeight:900, addEventListener:(k,f)=>events.set(k,f), pet:{saveNest:anchor=>saved.push(anchor)}},
+    assignNest: anchor => assigned.push(anchor), catHit: () => true, phoneHit: () => false,
     screenToWorld: (x, y) => ({x: x / 66, y: (400 - y) / 66}),
     cat: {root: {position: {x: 0, y: 0}}},
+    signalMenu: {contains:() => false, close() {}, isOpen:() => false},
     setInteractive() {}, sendLocalCuddle: () => sent++,
     pose: brain.pose, ready: true, blinkEnabled: false, blinking: 0, lastFlip: false, QUAD_Y: 0,
     WORLD: 1.62, setFrame: f => frame = f, root: {position: vec()},
@@ -27,10 +30,10 @@ function setup() {
     shadow: {position: vec(), scale: vec(), material: {}},
   });
   vm.runInContext(app.slice(app.indexOf('let grab = null;'), app.indexOf('let lastCuddleSentAt')) +
-    app.slice(app.indexOf('function moveGrab'), app.indexOf("window.addEventListener('dblclick'")), c);
+    app.slice(app.indexOf('function moveGrab'), app.indexOf('setInterval(() => {', app.indexOf('function moveGrab'))), c);
   vm.runInContext(frames.slice(frames.indexOf('  function chooseFrame'), frames.indexOf('  return {\n    root,\n    shadow')), c);
   const fire = (kind, x, y, id = 1) => events.get(kind)({pointerId:id, button:0, clientX:x, clientY:y, target:{setPointerCapture(){}}});
-  return {fire, brain, c, sounds, render: () => { c.applyPose(1/60, 1); return frame; }, counts: () => ({sent,pet})};
+  return {fire, brain, c, sounds, assigned, saved, render: () => { c.applyPose(1/60, 1); return frame; }, counts: () => ({sent,pet})};
 }
 test('packaged renderer path lifts, follows both directions, and falls without rebound', () => {
   const {fire, brain, c, render, sounds, counts} = setup();
@@ -71,4 +74,61 @@ test('returning to the starting point and cancellation do not send a touch; a re
   fire('pointerdown', 0, 365);
   fire('pointerup', 2, 366);
   assert.deepEqual(counts(), {sent:1,pet:1});
+});
+
+test('nest ghost follows only valid drop edges, clears when leaving or releasing, and saves only on a valid release', async () => {
+  const { edgeDrop, nestWorld } = await import('../renderer/nest.mjs');
+  const { mountNestPreview, nestLift } = await import('../renderer/nest-preview.mjs');
+  const ghost = {style:{}, setAttribute(k,v){this[k]=v;}};
+  const pad = {ownerDocument:{createElement:tag=>{assert.equal(tag,'div');return ghost;}},
+    insertAdjacentElement(where,elem){assert.equal(where,'afterend');assert.equal(elem,ghost);}};
+  const preview = mountNestPreview(pad, (x,y) => ({x:x*66+800, y:896-y*66}));
+  const {fire, saved, assigned, counts} = setup({ edgeDrop, nestPreview:preview });
+  const down=()=>fire('pointerdown',800,700);
+  assert.equal(ghost.id,'desktop-nest-preview');
+  assert.equal(ghost['aria-hidden'],'true');
+  assert.equal(ghost.hidden,true);
+
+  down();
+  fire('pointermove',802,699); // not beyond drag threshold
+  assert.equal(ghost.hidden,true);
+  fire('pointermove',10,330,2); // not the captured pointer
+  assert.equal(ghost.hidden,true);
+  fire('pointermove',10,330);
+  assert.equal(ghost.hidden,false);
+  assert.equal(ghost.style.left,'272px');
+  assert.equal(ghost.style.width,'118px');
+  const expected=edgeDrop(10,330,1600,900,66);
+  assert.equal(ghost.style.top,(896-nestLift(nestWorld(expected,8,900,66),900,66)*66)+'px');
+  assert.deepEqual(saved,[]);
+  assert.deepEqual(assigned,[]);
+
+  fire('pointermove',1590,330);
+  assert.equal(ghost.style.left,'1328px');
+  fire('pointermove',1601,330); // off screen via pointer capture
+  assert.equal(ghost.hidden,true);
+  fire('pointermove',800,859); // ordinary taskbar-area drag
+  assert.equal(ghost.hidden,true);
+  fire('pointermove',10,330);
+  fire('pointerleave',10,330);
+  assert.equal(ghost.hidden,true);
+  fire('pointermove',10,330);
+  fire('pointercancel',10,330);
+  assert.equal(ghost.hidden,true);
+  assert.deepEqual(saved,[]);
+
+  down();
+  fire('pointermove',1100,8);
+  assert.equal(ghost.hidden,false);
+  fire('pointerup',800,700); // release event can land at a new position
+  assert.equal(ghost.hidden,true);
+  assert.deepEqual(saved,[]);
+
+  down();
+  fire('pointermove',10,330);
+  fire('pointerup',10,330);
+  assert.equal(ghost.hidden,true);
+  assert.deepEqual(assigned,[expected]);
+  assert.deepEqual(saved,[expected]);
+  assert.deepEqual(counts(),{sent:0,pet:0});
 });

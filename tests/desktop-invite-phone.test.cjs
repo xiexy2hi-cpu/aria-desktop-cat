@@ -8,7 +8,7 @@ const source=readFileSync(path.join(root,'main.js'),'utf8');
 const startCode=readFileSync(path.join(root,'renderer','app.js'),'utf8');
 const valid={pairId:'a'.repeat(32),deviceToken:'b'.repeat(43),inviteCode:'C'.repeat(26),inviteExpiresAt:Date.now()+60000};
 function bridge({write=()=>{},request=async()=>valid}={}) {
-  const handles=new Map(), paths=[];
+  const handles=new Map(), handlers=new Map(), paths=[];
   const web={mainFrame:{},send(){}};
   const settingsWeb={send(){}};
   const desktop={sender:web,senderFrame:web.mainFrame};
@@ -20,18 +20,18 @@ function bridge({write=()=>{},request=async()=>valid}={}) {
         app:{requestSingleInstanceLock:()=>true,whenReady:()=>({then(){}}),on(){},isPackaged:false},
         clipboard:{writeText:write},
         safeStorage:{isEncryptionAvailable:()=>true},
-        ipcMain:{on(){},handle(k,v){handles.set(k,v)}},
+        ipcMain:{on(k,v){handlers.set(k,v)},handle(k,v){handles.set(k,v)}},
       };
       if(n==='electron-updater')return{autoUpdater:{}};
       return require(n);
     },
-    readRelay:async (origin,route,body)=>{paths.push({origin,route});return request(origin,route,body)},
+    readRelay:async (origin,route,body)=>{paths.push({origin,route,body});return request(origin,route,body)},
   });
   vm.runInContext(source,c);
   vm.runInContext(`win={webContents:web,isDestroyed:()=>false};settingsWin={webContents:settingsWeb,isDestroyed:()=>false};
     relayPost=readRelay;getInstallationId=()=> '0'.repeat(32);
     saveCuddleCredential=v=>{cuddleCredential=v;publishCuddleState()};`,c);
-  return {c,handles,paths,desktop,settings,call:()=>handles.get('desktop-copy-pair-invite')(desktop)};
+  return {c,handles,handlers,paths,desktop,settings,call:()=>handles.get('desktop-copy-pair-invite')(desktop)};
 }
 test('the phone generates once, copies the whole invitation, and safely reuses it',async()=>{
   const writes=[];
@@ -67,4 +67,34 @@ test('rapid phone clicks cannot double-create, and offline attempts never write 
 test('desktop copy is a dedicated hit target rather than a cat drag or a pat',()=>{
   assert.match(startCode,/e\.button !== 0 \|\| phoneHit\(e\.clientX, e\.clientY\) \|\| !catHit/);
   assert.match(startCode,/copied: '配对码已复制好了，喵！'/);
+});
+
+test('desktop joins a full invite only from its main frame, discloses no credential, and retains existing pairs', async () => {
+  const x=bridge();
+  const join=x.handles.get('desktop-join-pair-invite');
+  const complete='Aria贴贴配对\nhttps://aria-cuddle-relay.xiexy2hi.workers.dev\nCCCCCC CCCCCC CCCCCC CCCCCC CC';
+  assert.throws(()=>join(x.settings,complete),/只能从桌面猫/);
+  assert.throws(()=>join({...x.desktop,senderFrame:{}},complete),/只能从桌面猫/);
+  await assert.rejects(join(x.desktop,complete.replace('aria-cuddle-relay.xiexy2hi','another-relay.example')),/其他中继/);
+  await assert.rejects(join(x.desktop,'x'.repeat(2049)),/邀请太长/);
+  assert.equal(x.paths.length,0);
+  const result=await join(x.desktop,complete);
+  assert.equal(result.paired,true);
+  assert.deepEqual(Object.keys(result),['paired']);
+  assert.equal(x.paths[0].route,'/v1/pair/join');
+  assert.equal(x.paths[0].body.inviteCode,'C'.repeat(26));
+  assert.equal(x.paths[0].body.installationId,'0'.repeat(32));
+  await assert.rejects(join(x.desktop,complete),/已经配对/);
+  assert.equal(x.paths.length,1);
+});
+test('the visible desktop test uses the existing free request and rejects other renderer frames',()=>{
+  const x=bridge();
+  vm.runInContext('globalThis.sent=[];trySendCuddle=(...args)=>sent.push(args);',x.c);
+  const send=x.handlers.get('send-test-cuddle');
+  send({...x.desktop,senderFrame:{}});
+  send({sender:{}});
+  assert.equal(x.c.sent.length,0);
+  send(x.desktop);
+  send(x.settings);
+  assert.equal(JSON.stringify(x.c.sent),'[[true],[true]]');
 });
