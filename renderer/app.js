@@ -246,6 +246,10 @@ function moveGrab(e, showPreview = true) {
 window.addEventListener('pointermove', (e) => {
   if (grab) {
     if (grab.id !== e.pointerId) return;
+    if (typeof e.buttons === 'number' && !(e.buttons & 1)) {
+      endGrab(e, true);
+      return;
+    }
     moveGrab(e);
     setInteractive(true);
     return;
@@ -275,9 +279,9 @@ function endGrab(e, cancelled = false) {
   if (!grab || (e.pointerId != null && grab.id !== e.pointerId)) return;
   if (!cancelled) moveGrab(e, false);
   nestPreview.hide();
-  const moved = grab.moved;
+  const { moved, captureInterrupted } = grab;
   grab = null;
-  if (!cancelled && !moved) {
+  if (!cancelled && !moved && !captureInterrupted) {
     brain.dragging = false;
     brain.pet();
     sendLocalCuddle();
@@ -294,7 +298,17 @@ function endGrab(e, cancelled = false) {
 
 window.addEventListener('pointerup', (e) => endGrab(e));
 window.addEventListener('pointercancel', (e) => endGrab(e, true));
-window.addEventListener('lostpointercapture', (e) => endGrab(e, true));
+window.addEventListener('lostpointercapture', (e) => {
+  if (!grab || grab.id !== e.pointerId) return;
+  // Chromium can briefly release capture even while the left button remains held.
+  // The full-screen canvas still receives pointer moves. Cancel if the press is gone
+  // (or on blur/cancel), and never turn an interrupted press into a social action.
+  if (e.buttons & 1) {
+    grab.captureInterrupted = true;
+    return;
+  }
+  endGrab(e, true);
+});
 window.addEventListener('blur', (e) => endGrab(e, true));
 
 window.addEventListener('contextmenu', (e) => {

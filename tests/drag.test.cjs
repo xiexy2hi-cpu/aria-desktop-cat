@@ -32,7 +32,7 @@ function setup({ edgeDrop = () => null, nestPreview = { move() {}, hide() {} } }
   vm.runInContext(app.slice(app.indexOf('let grab = null;'), app.indexOf('let lastCuddleSentAt')) +
     app.slice(app.indexOf('function moveGrab'), app.indexOf('setInterval(() => {', app.indexOf('function moveGrab'))), c);
   vm.runInContext(frames.slice(frames.indexOf('  function chooseFrame'), frames.indexOf('  return {\n    root,\n    shadow')), c);
-  const fire = (kind, x, y, id = 1) => events.get(kind)({pointerId:id, button:0, clientX:x, clientY:y, target:{setPointerCapture(){}}});
+  const fire = (kind, x, y, id = 1, buttons) => events.get(kind)({pointerId:id, button:0, buttons, clientX:x, clientY:y, target:{setPointerCapture(){}}});
   return {fire, brain, c, sounds, assigned, saved, render: () => { c.applyPose(1/60, 1); return frame; }, counts: () => ({sent,pet})};
 }
 test('packaged renderer path lifts, follows both directions, and falls without rebound', () => {
@@ -130,5 +130,32 @@ test('nest ghost follows only valid drop edges, clears when leaving or releasing
   assert.equal(ghost.hidden,true);
   assert.deepEqual(assigned,[expected]);
   assert.deepEqual(saved,[expected]);
+  assert.deepEqual(counts(),{sent:0,pet:0});
+});
+
+test('temporary pointer capture loss does not drop Aria while the left button is still held', () => {
+  const {fire,brain,counts}=setup();
+  fire('pointerdown',0,365,1,1);
+  fire('lostpointercapture',15,245,1,1);
+  assert.equal(brain.state,'drag');
+  fire('pointermove',90,245,1,1);
+  brain.stepDrag(1/60);
+  assert.ok(brain.x>1);
+  fire('pointerup',90,245,1,0);
+  assert.equal(brain.state,'fall');
+  assert.deepEqual(counts(),{sent:0,pet:0});
+});
+test('a missed release or an interrupted tap does not send a touch or place a nest', () => {
+  const anchor={edge:'left',position:.3};
+  const {fire,brain,saved,counts}=setup({edgeDrop:()=>anchor});
+  fire('pointerdown',0,365,1,1);
+  fire('lostpointercapture',0,365,1,1);
+  fire('pointermove',91,245,1,0);
+  assert.equal(brain.dragging,false);
+  assert.deepEqual(saved,[]);
+  fire('pointerdown',0,365,1,1);
+  fire('lostpointercapture',0,365,1,1);
+  fire('pointerup',0,365,1,0);
+  assert.deepEqual(saved,[]);
   assert.deepEqual(counts(),{sent:0,pet:0});
 });
