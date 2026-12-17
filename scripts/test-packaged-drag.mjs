@@ -98,12 +98,28 @@ try {
   await mouse('mouseMoved', x, y, false);
   await mouse('mousePressed', x, y, true);
   await until(async () => { const s=await inspect(); return s.state==='drag' && s.sprite==='drag_1'; }, 'Mouse down did not render lifted pose');
-  await mouse('mouseMoved', x + 105, y - 170, true);
-  const right=await until(async () => { const s=await inspect(out ? 'right' : ''); return s.x > 1 && s.y > 1 && s.roll < -0.009 && s; }, 'Right drag did not follow and lean');
-  await mouse('mouseMoved', x - 105, y - 170, true);
-  const left=await until(async () => { const s=await inspect(out ? 'left' : ''); return s.x < -1 && s.y > 1 && s.roll > 0.009 && s; }, 'Left drag did not follow and lean');
-  save('Aria-drag-right.png',right); save('Aria-drag-left.png',left);
-  await mouse('mouseReleased', x - 105, y - 170, false);
+  const dims=await evaluate('({width:innerWidth,height:innerHeight})');
+  const swing=Math.min(150,Math.round(dims.width*.21)), up=Math.min(170,Math.round(dims.height*.24));
+  const yHeld=Math.max(30,y-up);
+  const sample=async(direction,from,to) => {
+    const sign=direction==='right'?1:-1;
+    let found=null;
+    const states=[];
+    for(let i=1;i<=12;i++){
+      const at=Math.round(from+(to-from)*i/12);
+      await mouse('mouseMoved',at,yHeld,true);
+      // Lean is a transient response to velocity; observe the moving sprite frame, not a stationary pose seconds later.
+      await evaluate('new Promise(requestAnimationFrame)');
+      const s=await inspect(out?direction:'');states.push({x:s.x,y:s.y,roll:s.roll,state:s.state,sprite:s.sprite});
+      if(s.state==='drag'&&s.sprite==='drag_1'&&sign*s.x>1&&s.y>1&&sign*s.roll<-.009&&!found)found=s;
+    }
+    assert.ok(found,direction+' drag did not follow and lean: '+JSON.stringify(states));
+    return found;
+  };
+  const right=await sample('right',x,x+swing);
+  const left=await sample('left',x+swing,x-swing);
+  save('Aria-drag-right.png',right);save('Aria-drag-left.png',left);
+  await mouse('mouseReleased', x-swing, yHeld, false);
   const fall=await until(async () => { const s=await inspect(); return s.state==='fall' && s.sprite==='pounce_2' && s; }, 'Mouse release did not render falling frame');
   const landed=await until(async () => { const s=await inspect(); return s.state==='sit' && s.y===0 && s; },'Cat did not return to desktop');
   assert.equal(landed.roll,0); assert.equal(landed.scale,1);
