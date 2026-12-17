@@ -95,6 +95,17 @@ try {
     const point=cat.root.position.clone().set(0,.62,0).project(camera);
     return {x:Math.round((point.x*.5+.5)*innerWidth), y:Math.round((.5-point.y*.5)*innerHeight)};
   })()`);
+  await evaluate(`(() => {
+    window.__dragQA=[];
+    for (const type of ['pointerdown','pointermove','pointerup','pointercancel','gotpointercapture','lostpointercapture','blur','focus','resize','visibilitychange']) {
+      window.addEventListener(type,event=>{
+        if(window.__dragQA.length>=90)return;
+        window.__dragQA.push({type,x:event.clientX,y:event.clientY,id:event.pointerId,buttons:event.buttons,
+          target:event.target?.tagName??'',state:__pet.brain.state,visible:document.visibilityState,focused:document.hasFocus()});
+      },true);
+    }
+    return true;
+  })()`);
   await mouse('mouseMoved', x, y, false);
   await mouse('mousePressed', x, y, true);
   await until(async () => { const s=await inspect(); return s.state==='drag' && s.sprite==='drag_1'; }, 'Mouse down did not render lifted pose');
@@ -113,7 +124,8 @@ try {
       const s=await inspect(out?direction:'');states.push({x:s.x,y:s.y,roll:s.roll,state:s.state,sprite:s.sprite});
       if(s.state==='drag'&&s.sprite==='drag_1'&&sign*s.x>1&&s.y>1&&sign*s.roll<-.009&&!found)found=s;
     }
-    assert.ok(found,direction+' drag did not follow and lean: '+JSON.stringify(states));
+    const events=found?[]:await evaluate('window.__dragQA');
+    assert.ok(found,direction+' drag did not follow and lean: '+JSON.stringify({states,events}));
     return found;
   };
   const right=await sample('right',x,x+swing);
