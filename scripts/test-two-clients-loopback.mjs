@@ -111,29 +111,56 @@ async function sendFromCatMenu(p, key) {
 async function dockLeft(pa) {
   const points=await pa.eval(`(() => {
     const {brain,cat,camera}=__pet;
-    brain.x=0;brain.y=0;brain.setState('sit',120);
-    const v=cat.root.position.clone().set(0,.62,0).project(camera);
+    brain.tonightAwake=true;brain.setState('sit',120);
+    const v=cat.root.getWorldPosition(cat.root.position.clone());
+    v.y+=.62;v.project(camera);
     return {fromX:Math.round((v.x*.5+.5)*innerWidth),fromY:Math.round((.5-v.y*.5)*innerHeight),left:12,toY:Math.round(innerHeight*.55)};
   })()`);
   await sleep(70);
   const sendMouse=(type,x,y,held)=>pa.call('Input.dispatchMouseEvent',{type,x,y,buttons:held?1:0,button:type==='mouseMoved'?'none':'left',clickCount:type==='mouseMoved'?0:1});
-  await sendMouse('mouseMoved',points.fromX,points.fromY,false);
-  await sendMouse('mousePressed',points.fromX,points.fromY,true);
-  const savedBefore = (await pa.eval('window.pet.getPetSettings()')).nest;
-  const ghostVisible = () => pa.eval("document.querySelector('#desktop-nest-preview')?.hidden === false");
-  await sendMouse('mouseMoved',points.left,points.toY,true);
-  await until(ghostVisible,'Dragging to edge did not show nest preview');
-  assert.deepEqual((await pa.eval('window.pet.getPetSettings()')).nest,savedBefore,'Preview must not persist');
-  await sendMouse('mouseMoved',Math.max(125,points.fromX),points.toY,true);
-  await until(async()=>!(await ghostVisible()),'Moving away from edge did not clear preview');
-  await sendMouse('mouseMoved',points.left,points.toY,true);
-  await until(ghostVisible,'Returning to edge did not restore preview');
-  await sendMouse('mouseReleased',points.left,points.toY,false);
-  await until(async()=>!(await ghostVisible()),'Dropping did not clear preview');
-  await until(async()=>{
-    const p=await pa.eval('window.pet.getPetSettings()');
-    return p?.nest?.edge==='left' && await pa.eval("document.getElementById('desktop-nest')?.hidden === false");
-  },'Mouse edge drop did not save and display nest');
+  await pa.eval(`(() => {
+    window.__dockQa?.abort();
+    const controller = window.__dockQa = new AbortController();
+    window.__dockEvents = [];
+    for (const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture','blur','resize','visibilitychange']) {
+      window.addEventListener(type,event => {
+        if (window.__dockEvents.length < 40) window.__dockEvents.push({
+          type,x:event.clientX,y:event.clientY,buttons:event.buttons,
+          state:__pet.brain.state,visible:document.visibilityState,focused:document.hasFocus(),
+        });
+      }, {capture:true,signal:controller.signal});
+    }
+  })()`);
+  const probe = () => pa.eval(`({
+    visible:!document.querySelector('#desktop-nest-preview')?.hidden,
+    drag:__pet.brain.state==='drag' && __pet.brain.dragging,
+    x:__pet.brain.x,
+    events:window.__dockEvents,
+  })`);
+  const check = async (predicate, label) => {
+    try { return await until(async () => predicate(await probe()),label,3500); }
+    catch(error) { throw Error(error.message+' | '+JSON.stringify(await probe())); }
+  };
+  try {
+    await sendMouse('mouseMoved',points.fromX,points.fromY,false);
+    await sendMouse('mousePressed',points.fromX,points.fromY,true);
+    const savedBefore = (await pa.eval('window.pet.getPetSettings()')).nest;
+    await check(s=>s.drag,'Mouse-down did not lift cat');
+    await sendMouse('mouseMoved',points.left,points.toY,true);
+    await check(s=>s.drag && s.visible,'Dragging to edge did not show nest preview');
+    assert.deepEqual((await pa.eval('window.pet.getPetSettings()')).nest,savedBefore,'Preview must not persist');
+    await sendMouse('mouseMoved',await pa.eval("Math.round(innerWidth / 2)"),points.toY,true);
+    await check(s=>s.drag && !s.visible && s.x>-1,'Moving away from edge did not clear preview during the held drag');
+    // Return to a different point on the same edge; both placements must preview.
+    await sendMouse('mouseMoved',points.left+6,points.toY-14,true);
+    await check(s=>s.drag && s.visible,'Returning to edge did not restore preview');
+    await sendMouse('mouseReleased',points.left+6,points.toY-14,false);
+    await check(s=>!s.drag && !s.visible,'Dropping did not clear preview');
+    await until(async()=>{
+      const p=await pa.eval('window.pet.getPetSettings()');
+      return p?.nest?.edge==='left' && await pa.eval("document.getElementById('desktop-nest')?.hidden === false");
+    },'Mouse edge drop did not save and display nest');
+  } finally {await pa.eval('window.__dockQa?.abort()');}
 }
 async function clickPhone(p) {
   const {x,y}=await until(()=>p.eval(`(() => {
