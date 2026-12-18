@@ -53,6 +53,8 @@ let silentNow = false;
 let nestAnchor = null;
 let nestAt = null;
 const nestPad = document.getElementById('desktop-nest');
+const nestFront = document.getElementById('nest-front');
+const nestContact = document.getElementById('nest-contact');
 const nestPreview = mountNestPreview(nestPad, (x, lift) => worldToScreen(x, lift - petLayer.position.y));
 
 function layout() {
@@ -80,7 +82,9 @@ function layoutNest() {
   nestAt = nestWorld(nestAnchor, brain.bounds, innerHeight, ppu);
   // Give the raised bed's front wall room below the cat's feet at the taskbar.
   petLayer.position.y = nestLift(nestAt, innerHeight, ppu);
-  paintNest(nestPad, nestAt, nestAt && worldToScreen(nestAt.x, 0), ppu);
+  const point = nestAt && worldToScreen(nestAt.x, 0);
+  paintNest(nestPad, nestAt, point, ppu);
+  paintNest(nestFront, nestAt, point, ppu);
 }
 
 function assignNest(anchor, initial = false) {
@@ -357,11 +361,12 @@ setInterval(() => {
 const incomingReceipts = new Set();
 const resultLabels = {
   sending: '正在发送贴贴…', received: 'TA 已收到',
+  'not-rendered': 'TA 的桌宠未显示，未扣次数',
   'peer-offline': 'TA 不在线，未扣次数', 'local-offline': '本机未连上，未发送',
   limit: '免费次数已用完', busy: '上一条贴贴还在发送',
   unpaired: '还没配对', paused: '贴贴同步已暂停',
   'test-used': '本机已用过免费测试', 'peer-upgrade': '请让 TA 更新 Aria 后再测试',
-  forwarded: '已转发，旧版无法确认收到', unconfirmed: '未确认送达，请查看剩余次数',
+  forwarded: '已转发，当前版本无法确认桌面显示', unconfirmed: '未确认送达，请查看剩余次数',
 };
 let resultUntil = 0;
 function showTouchResult(value) {
@@ -433,8 +438,14 @@ function handleCommand({ cmd, value } = {}) {
       sendLocalCuddle();
       break;
     case 'remote-cuddle':
+      if (typeof value?.id === 'string') {
+        if (document.visibilityState !== 'visible' || cat.loadError || !cat.root.visible || grab || incomingReceipts.size) {
+          window.pet?.confirmCuddleRender?.(value.id, false);
+          break;
+        }
+        incomingReceipts.add(value.id);
+      }
       brain.remotePet(value?.signal && signalLabels.has(value.signal) ? value.signal : null);
-      if (typeof value?.id === 'string' && incomingReceipts.size < 8) incomingReceipts.add(value.id);
       break;
     case 'desktop-invite-state':
       setDesktopInviteState(value);
@@ -506,6 +517,13 @@ function frame() {
   brain.update(dt, now, t);
   keepNearNest(dt);
   cat.applyPose(dt, t);
+  if (nestAt) {
+    const offset = cat.root.position.x - nestAt.x;
+    const lift = Math.max(0, cat.root.position.y);
+    const contact = grab ? 0 : Math.max(0, 1 - lift * 4) * Math.max(0, 1 - Math.abs(offset) / .76);
+    nestContact.style.setProperty('--contact-opacity', contact.toFixed(2));
+    nestContact.style.setProperty('--contact-x', Math.round(ppu * offset * 1.7) + 'px');
+  }
 
   if (brain.silent !== lastSilent) {
     lastSilent = brain.silent;
@@ -513,11 +531,14 @@ function frame() {
   }
 
   renderer.render(scene, camera);
-  if (incomingReceipts.size && cat.ready && !cat.loadError && brain.state === 'cuddle') {
-    for (const id of incomingReceipts) window.pet?.confirmCuddleRender?.(id);
-    incomingReceipts.clear();
-  } else if (incomingReceipts.size && brain.state !== 'cuddle') {
-    incomingReceipts.clear();
+  if (incomingReceipts.size) {
+    const visible = document.visibilityState === 'visible' && cat.root.visible && !renderer.getContext().isContextLost();
+    const failed = !visible || brain.state !== 'cuddle' || !!cat.loadError || !!grab;
+    const rendered = !failed && cat.ready && !!cat.quad.material.map;
+    if (failed || rendered) {
+      for (const id of incomingReceipts) window.pet?.confirmCuddleRender?.(id, rendered);
+      incomingReceipts.clear();
+    }
   }
   tickTouchResult();
   tickTouchSignal();

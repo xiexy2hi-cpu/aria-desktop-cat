@@ -46,6 +46,7 @@ let cuddleCredential = null;
 let cuddleStatus = 'unpaired';
 let cuddlePeerOnline = false;
 let cuddleError = '';
+let cuddleRelayDisplayReceipts = false;
 let cuddleEntitlement = { used: 0, limit: 10, unlocked: false, remaining: 10 };
 let localInstallationId = null;
 
@@ -481,11 +482,41 @@ function send(cmd, value) {
   if (win && !win.isDestroyed()) win.webContents.send('cmd', { cmd, value });
 }
 
+const displayReceipts = new Map();
+const RECEIPT_TTL_MS = 7500;
+
+function canDisplayCuddle() {
+  if (!petWindowReady || !win || win.isDestroyed() || !win.isVisible()) return false;
+  // Recheck foreground state across the 350ms polling gap. Do not show/raise the pet to deliver.
+  try {
+    if (settings.hideWhenFullscreen && fullscreenProbe && fullscreenProbe()) return false;
+  } catch {
+    // A probe failure is not proof the pet is on screen.
+    return false;
+  }
+  return shouldShowPet(manualPetVisible, settings.hideWhenFullscreen, foregroundFullscreen);
+}
+
+function completeDisplayReceipt(id, rendered) {
+  const pending = displayReceipts.get(id);
+  if (!pending) return;
+  displayReceipts.delete(id);
+  clearTimeout(pending.timer);
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('cuddle-relay-send', {
+    type: rendered && canDisplayCuddle() ? 'cuddle-rendered' : 'cuddle-not-rendered',
+    id,
+  });
+}
+
 function reconcilePetVisibility() {
   if (!petWindowReady || !win || win.isDestroyed()) return;
   const shouldShow = shouldShowPet(manualPetVisible, settings.hideWhenFullscreen, foregroundFullscreen);
   if (shouldShow && !win.isVisible()) win.showInactive();
-  else if (!shouldShow && win.isVisible()) win.hide();
+  else if (!shouldShow && win.isVisible()) {
+    win.hide();
+    for (const id of displayReceipts.keys()) completeDisplayReceipt(id, false);
+  }
 }
 
 function updateFullscreen() {
@@ -704,6 +735,8 @@ ipcMain.on('cuddle-relay-state', (event, value = {}) => {
   }
   const allowed = new Set(['connecting', 'connected', 'offline', 'error']);
   if (!allowed.has(value.status)) return;
+  if (value.status !== 'connected') cuddleRelayDisplayReceipts = false;
+  if (typeof value.displayReceipts === 'boolean') cuddleRelayDisplayReceipts = value.displayReceipts;
   if (typeof value.pairComplete === 'boolean') {
     updateCuddlePairState(value.pairComplete, value.inviteExpiresAt);
   }
@@ -724,9 +757,20 @@ ipcMain.on('cuddle-relay-revoked', (event) => {
 
 ipcMain.on('cuddle-relay-event', (event, value = {}) => {
   if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
-  if (value.type !== 'cuddle' || typeof value.id !== 'string' || value.id.length > 64) return;
+  if (value.type !== 'cuddle' || typeof value.id !== 'string' || !/^[a-f0-9]{24}$/.test(value.id)) return;
   const sentAt = Number(value.sentAt);
   if (!Number.isFinite(sentAt) || Date.now() - sentAt > 30_000 || sentAt - Date.now() > 5_000) return;
+  if (!canDisplayCuddle() || displayReceipts.size >= 8) {
+    win.webContents.send('cuddle-relay-send', { type: 'cuddle-not-rendered', id: value.id });
+    return;
+  }
+  if (displayReceipts.has(value.id)) return;
+  const remaining = Math.min(RECEIPT_TTL_MS, sentAt + RECEIPT_TTL_MS - Date.now());
+  if (remaining <= 0) {
+    win.webContents.send('cuddle-relay-send', { type: 'cuddle-not-rendered', id: value.id });
+    return;
+  }
+  displayReceipts.set(value.id, { timer: setTimeout(() => completeDisplayReceipt(value.id, false), remaining) });
   const signal = CUDDLE_SIGNALS.has(value.signal) ? value.signal : null;
   send('remote-cuddle', { id: value.id, sentAt, ...(signal ? { signal } : {}) });
 });
@@ -780,14 +824,14 @@ ipcMain.on('send-cuddle-signal', (event, signal) => {
     && event.senderFrame === win.webContents.mainFrame;
   if ((fromDesktop || isSettingsSender(event)) && CUDDLE_SIGNALS.has(signal)) trySendCuddle(false, signal);
 });
-ipcMain.on('confirm-cuddle-render', (event, id) => {
-  if (!win || win.isDestroyed() || event.sender !== win.webContents || typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) return;
-  win.webContents.send('cuddle-relay-send', { type: 'cuddle-rendered', id });
+ipcMain.on('confirm-cuddle-render', (event, id, rendered) => {
+  if (!isDesktopPetSender(event) || typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) return;
+  completeDisplayReceipt(id, rendered === true);
 });
 ipcMain.on('cuddle-relay-result', (event, value = {}) => {
   if (!win || win.isDestroyed() || event.sender !== win.webContents || !pendingCuddle || value.id !== pendingCuddle.id) return;
-  if (['received','peer-offline','local-offline','limit','busy','unpaired','test-used','peer-upgrade','forwarded'].includes(value.status)) {
-    finishCuddle(value.status);
+  if (['received','peer-offline','local-offline','limit','busy','unpaired','test-used','peer-upgrade','forwarded','not-rendered'].includes(value.status)) {
+    finishCuddle(value.status === 'received' && !cuddleRelayDisplayReceipts ? 'forwarded' : value.status);
   }
 });
 

@@ -326,10 +326,11 @@
   const signalNames = new Map([['miss-you', '贴贴'], ['cheer', '加油'], ['goodnight', '晚安']]);
   const testResults = {
     sending: '正在测试…', received: '测试成功，TA 已收到。本次不扣体验次数。',
+    'not-rendered': 'TA 的桌宠未显示，本次测试机会未消耗。',
     'peer-offline': 'TA 不在线，测试未发送。', 'local-offline': '本机未连上，测试未发送。',
     'peer-upgrade': '请让 TA 更新 Aria 后再测试。', 'test-used': '本机已用过免费测试。',
     paused: '请先开启贴贴同步。', unpaired: '请先完成配对。', busy: '上一条贴贴还在发送，请稍后再试。',
-    forwarded: '已转发，无法确认 TA 的旧版客户端收到。', unconfirmed: '没有收到确认；请检查双方是否在线并已更新。',
+    forwarded: '已转发，当前版本无法确认 TA 的桌面是否显示。', unconfirmed: '没有收到确认；请检查双方是否在线并已更新。',
   };
   function render() {
     document.querySelectorAll('[data-scale]').forEach((b) => {
@@ -558,10 +559,12 @@
       signalSending = status === 'sending';
       const messages = {
         sending: `正在发送「${name}」…`, received: `TA 已收到「${name}」。`,
+        'not-rendered': 'TA 的桌宠未显示，未扣次数。',
         'peer-offline': 'TA 不在线，未扣次数。', 'local-offline': '本机未连上，暗号未发送。',
         'peer-upgrade': 'TA 需要更新 Aria 才能收到暗号，未扣次数。',
         limit: '免费体验次数已用完。', busy: '上一条贴贴还在发送，请稍后再试。',
         paused: '请先开启贴贴同步。', unpaired: '请先完成配对。',
+        forwarded: '已转发，当前版本无法确认 TA 的桌面是否显示。',
         unconfirmed: '未确认送达，请查看剩余次数。',
       };
       $('#signalStatus').textContent = messages[status] || '未确认送达。';

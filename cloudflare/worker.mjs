@@ -3,6 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 const INVITE_TTL_MS = 30 * 60 * 1000;
 const MAX_FRAME_BYTES = 2048;
 const FREE_RELAY_LIMIT = 10;
+const DISPLAY_RECEIPT_MS = 7_500;
 const CUDDLE_SIGNALS = new Set(['miss-you', 'cheer', 'goodnight']);
 const PUBLIC_UNLOCK_CODE = 'tietieguaibao';
 
@@ -256,9 +257,30 @@ export class PairHub extends DurableObject {
     return { used, limit: FREE_RELAY_LIMIT, unlocked, remaining: unlocked ? null : Math.max(0, FREE_RELAY_LIMIT - used) };
   }
 
-  async updateEntitlement(record, value) {
+  async displayLedger(record) {
     const entitlementId = await this.ensureEntitlementId(record);
-    await this.ctx.storage.put(`entitlement:${entitlementId}`, { ...value, updatedAt: Date.now() });
+    const key = `entitlement:${entitlementId}`;
+    const row = await this.ctx.storage.get(key) || { used: 0, unlocked: false };
+    const now = Date.now();
+    const pending = Array.isArray(row.pendingDisplays)
+      ? row.pendingDisplays.filter(item => item.expires > now)
+      : [];
+    return { key, row, pending };
+  }
+
+  async writeDisplayLedger(ledger, { used = ledger.row.used, unlocked = ledger.row.unlocked } = {}) {
+    await this.ctx.storage.put(ledger.key, {
+      ...ledger.row, used, unlocked, pendingDisplays: ledger.pending, updatedAt: Date.now(),
+    });
+  }
+
+  async updateEntitlement(record, value) {
+    const ledger = await this.displayLedger(record);
+    await this.writeDisplayLedger(ledger, value);
+    return this.publishEntitlement(record);
+  }
+
+  async publishEntitlement(record) {
     const entitlement = await this.getEntitlement(record);
     const payload = JSON.stringify({ type: 'entitlement', ...entitlement });
     for (const socket of this.ctx.getWebSockets(record.pairId)) {
@@ -376,9 +398,12 @@ export class PairHub extends DurableObject {
       attachment.lastSentAt = 0;
       attachment.receipts = message.receipts === true;
       attachment.signals = attachment.receipts && message.signals === true;
+      attachment.displayReceipts = attachment.receipts && message.displayReceipts === true;
+      attachment.socketId = randomHex(12);
       socket.serializeAttachment(attachment);
       socket.send(JSON.stringify({
         type: 'ready',
+        displayReceipts: true,
         pairComplete: !!record.tokenHashes[1],
         inviteExpiresAt: record.tokenHashes[1] ? null : (record.inviteExpiresAt || null),
         ...(await this.getEntitlement(record)),
@@ -403,8 +428,36 @@ export class PairHub extends DurableObject {
     const result = (target, cid, status, test = false) => {
       try { target.send(JSON.stringify({ type: 'cuddle-result', id: cid, status, test })); } catch {}
     };
-    if (message.type === 'cuddle-rendered') {
+    if (message.type === 'cuddle-rendered' || message.type === 'cuddle-not-rendered') {
       if (!id || !attachment.receipts) return;
+      const rendered = message.type === 'cuddle-rendered';
+      if (attachment.displayReceipts) {
+        await this.ctx.blockConcurrencyWhile(async () => {
+          const record = await this.ctx.storage.get(`pair:${attachment.pairId}`);
+          if (!record?.tokenHashes?.[1]) return;
+          const ledger = await this.displayLedger(record);
+          const index = ledger.pending.findIndex(pending => pending.eventId === id
+            && pending.pairId === attachment.pairId && pending.fromSlot !== attachment.slot
+            && pending.receiverSocket === attachment.socketId);
+          if (index < 0) return; // late, repeated, expired or not the intended receiving window
+          const [pending] = ledger.pending.splice(index, 1);
+          const wasUsed = Math.min(FREE_RELAY_LIMIT, Math.max(0, Number(ledger.row.used) || 0));
+          const charges = rendered && !pending.test && ledger.row.unlocked !== true;
+          if (rendered && pending.test && pending.testKey) await this.ctx.storage.put(pending.testKey, true);
+          // Quota and settlement are one write, so a replay after restart cannot charge again.
+          await this.writeDisplayLedger(ledger, { used: charges ? Math.min(FREE_RELAY_LIMIT, wasUsed + 1) : wasUsed });
+          if (charges) await this.publishEntitlement(record);
+          for (const peer of peers()) {
+            const other = peer.deserializeAttachment() || {};
+            if (other.socketId === pending.senderSocket && other.receipts && pending.id) {
+              result(peer, pending.id, rendered ? 'received' : 'not-rendered', pending.test);
+              break;
+            }
+          }
+        });
+        return;
+      }
+      if (!rendered) return;
       for (const peer of peers()) {
         const other = peer.deserializeAttachment();
         const pending = other.pendingReceipt;
@@ -434,11 +487,23 @@ export class PairHub extends DurableObject {
         const target = peer.deserializeAttachment() || {};
         return target.receipts === true && (!isSignal || target.signals === true);
       });
-      if ((test || isSignal) && !modern.length) { reply('peer-upgrade'); return; }
+      const displayPeers = modern.filter(peer => peer.deserializeAttachment()?.displayReceipts === true);
+      if ((test || isSignal) && (!modern.length || (attachment.displayReceipts && !displayPeers.length))) {
+        reply('peer-upgrade');
+        return;
+      }
 
       const entitlement = await this.getEntitlement(record);
-      const testKey = test ? `test-touch:${await this.ensureEntitlementId(record)}:${record.installationHashes?.[attachment.slot] || attachment.slot}` : null;
+      const ledger = await this.displayLedger(record);
+      const fromDevice = record.installationHashes?.[attachment.slot] || String(attachment.slot);
+      if (ledger.pending.some(pending => pending.fromDevice === fromDevice)) { reply('busy'); return; }
+      const testKey = test ? `test-touch:${await this.ensureEntitlementId(record)}:${fromDevice}` : null;
       if (testKey && await this.ctx.storage.get(testKey)) { reply('test-used'); return; }
+      if (!test && !entitlement.unlocked
+        && entitlement.remaining > 0 && entitlement.remaining <= ledger.pending.filter(pending => !pending.test).length) {
+        reply('busy');
+        return;
+      }
       if (!test && !entitlement.unlocked && entitlement.remaining <= 0) {
         const notice = JSON.stringify({ type: 'trial-exhausted', ...entitlement });
         try { socket.send(notice); } catch {}
@@ -451,6 +516,33 @@ export class PairHub extends DurableObject {
         type: 'cuddle', id: eventId, sentAt: now, test,
         ...(signal ? { signal } : {}),
       });
+      // Upgrade path: reserve, never debit, until the intended receiving window proves display.
+      // Store by the shared entitlement so a reconnect, Worker restart or role swap cannot evade it.
+      if (displayPeers.length) {
+        if (ledger.pending.length >= 2) { reply('busy'); return; }
+        attachment.socketId ||= randomHex(12);
+        attachment.lastSentAt = now;
+        socket.serializeAttachment(attachment);
+        for (const peer of displayPeers) {
+          const target = peer.deserializeAttachment() || {};
+          if (!target.socketId) continue;
+          ledger.pending.push({
+            eventId, id, fromDevice, pairId: attachment.pairId, fromSlot: attachment.slot,
+            receiverSocket: target.socketId, senderSocket: attachment.socketId,
+            expires: now + DISPLAY_RECEIPT_MS, test, testKey,
+          });
+          await this.writeDisplayLedger(ledger);
+          try { peer.send(payload); return; } catch {
+            ledger.pending.pop();
+            await this.writeDisplayLedger(ledger);
+          }
+        }
+        reply('peer-offline');
+        return;
+      }
+
+      // Legacy receivers keep their existing transport delivery and quota contract.
+      // New clients are told 'forwarded', not 'received', for legacy display.
       // Send to the peer's current modern socket when possible. Duplicate sessions
       // must not each play the same touch or mislead the sender about receipt.
       const targets = modern.length ? modern : online;
@@ -460,12 +552,12 @@ export class PairHub extends DurableObject {
       }
       if (!delivered) { reply('peer-offline'); return; }
       attachment.lastSentAt = now;
-      attachment.pendingReceipt = modern.length && id && attachment.receipts
+      attachment.pendingReceipt = modern.length && id && attachment.receipts && !attachment.displayReceipts
         ? { eventId, id, expires: now + 7500, test } : null;
       socket.serializeAttachment(attachment);
       if (testKey) await this.ctx.storage.put(testKey, true);
       else if (!entitlement.unlocked) await this.updateEntitlement(record, { used: entitlement.used + 1, unlocked: false });
-      if (!modern.length) reply('forwarded');
+      if (!modern.length || attachment.displayReceipts) reply('forwarded');
     });
   }
 

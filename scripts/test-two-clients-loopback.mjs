@@ -211,6 +211,20 @@ try {
   await until(async()=>(await online(a))&&(await online(b)),'Both real clients online');
   await Promise.all([usage(a,0),usage(b,0)]);
   await until(()=>pa.eval("document.getElementById('pair-phone').hidden"),'Phone remained visible after pairing');
+  // Hide B through its actual settings UI; it stays paired and connected.
+  await click(b,'hide');
+  await until(()=>b.eval('state.visible === false'),'B hidden');
+  await pat(pa);
+  await waitText(pa,'touch-result','TA 的桌宠未显示，未扣次数');
+  await Promise.all([usage(a,0),usage(b,0)]);
+  await sleep(1100);
+  await clickPairControl(pa,'test');
+  await waitText(a,'testCuddleStatus','TA 的桌宠未显示');
+  await Promise.all([usage(a,0),usage(b,0)]);
+  await click(b,'show');
+  await until(()=>b.eval('state.visible === true'),'B shown');
+  await sleep(1100);
+  // The first visible free test must still be available after the failed attempt.
   const trials=[];
   for(const [from,fromPet,to,direction] of [[a,pa,pb,'A → B'],[b,pb,pa,'B → A']]){
     await clickPairControl(fromPet,'test');
@@ -249,7 +263,7 @@ try {
   await pat(pa);await waitText(pa,'touch-result','TA 不在线，未扣次数');await usage(a,4);
   await dockLeft(pa);
   await usage(a,4); // dragging doesn't send to the other device
-  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,trials,repeatedTestRejected:true,normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,offline:{used:4,feedback:'TA 不在线，未扣次数'},productionChanged:false};
+  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,offline:{used:4,feedback:'TA 不在线，未扣次数'},productionChanged:false};
   writeFileSync('aria-pair-e2e-results.json',JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));
 }finally{for(const c of conns)c.close()}

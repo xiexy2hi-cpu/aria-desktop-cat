@@ -67,14 +67,33 @@ body {
 }
 
 
-#desktop-nest, #desktop-nest-preview {
+#desktop-nest, #desktop-nest-preview, #nest-front {
   position: fixed;
   pointer-events: none;
   transform: translate(-50%, -75%);
+}
+
+#desktop-nest, #desktop-nest-preview {
   background: url("../assets/desktop-nest.svg") center / 100% 100% no-repeat;
 }
 
 #desktop-nest-preview { opacity: .45; }
+
+#nest-contact {
+  position: absolute;
+  top: 51%;
+  left: 13%;
+  right: 13%;
+  height: 28%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #4d3c29a8 0%, #51402c60 36%, transparent 73%)
+    calc(50% + var(--contact-x, 0px)) center / 68% 100% no-repeat;
+  opacity: var(--contact-opacity, 0);
+}
+
+#nest-front {
+  background: url("../assets/desktop-nest-front.svg") center / 100% 100% no-repeat;
+}
 
 #pair-phone,
 #pair-phone-speech {

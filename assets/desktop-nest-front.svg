@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 188 58">
+  <!-- The feet sit at 43.5 of 58. This narrow, curved apron begins below
+       them and matches the original cloth ahead of the transparent canvas. -->
+  <defs>
+    <linearGradient id="wall" x1="0" y1="5" x2="0" y2="55" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f9e7cd"/><stop offset=".55" stop-color="#e8c29d"/><stop offset="1" stop-color="#c8997e"/>
+    </linearGradient>
+  </defs>
+  <path d="M21 44.5Q40 47 94 47T167 44.5Q160 51 145 52Q94 56 43 52Q28 51 21 44.5Z" fill="url(#wall)" opacity=".76"/>
+  <path d="M24 46Q33 50 46 51C69 53 119 53 142 51Q151 50 160 46"
+        fill="none" stroke="#aa7e65" stroke-opacity=".53" stroke-width="1.05" stroke-linecap="round" stroke-dasharray="2 3.8"/>
+</svg>
