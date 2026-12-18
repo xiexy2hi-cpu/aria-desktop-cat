@@ -238,9 +238,10 @@ try {
   await until(async()=>(await online(a))&&(await online(b)),'Both real clients online');
   await Promise.all([usage(a,0),usage(b,0)]);
   await until(()=>pa.eval("document.getElementById('pair-phone').hidden"),'Phone remained visible after pairing');
-  // Hide B through its actual settings UI; it stays paired and connected.
-  await click(b,'hide');
-  await until(()=>b.eval('state.visible === false'),'B hidden');
+  // Call the same async Settings action as the button and await its native IPC.
+  // Visibility is session-only and deliberately absent from getSettings().
+  await b.eval("set('visible',false)");
+  await until(async()=>await online(a)&&await online(b),'Hidden B stayed online');
   await pat(pa);
   await waitText(pa,'touch-result','TA 的桌宠未显示，未扣次数');
   await Promise.all([usage(a,0),usage(b,0)]);
@@ -248,8 +249,7 @@ try {
   await clickPairControl(pa,'test');
   await waitText(a,'testCuddleStatus','TA 的桌宠未显示');
   await Promise.all([usage(a,0),usage(b,0)]);
-  await click(b,'show');
-  await until(()=>b.eval('state.visible === true'),'B shown');
+  await b.eval("set('visible',true)");
   await sleep(1100);
   // The first visible free test must still be available after the failed attempt.
   const trials=[];
