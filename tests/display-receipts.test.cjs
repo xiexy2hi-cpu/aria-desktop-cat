@@ -30,7 +30,7 @@ function runMain() {
   vm.runInContext(main, context, {filename:'main.js'});
   vm.runInContext('win=window; petWindowReady=true; fullscreenProbe=probe; settings.hideWhenFullscreen=true;',context);
   const base = {sender:pet,senderFrame:pet.mainFrame};
-  const receive = (id) => handlers.get('cuddle-relay-event')(base,{type:'cuddle', id, sentAt:Date.now(), signal:'cheer'});
+  const receive = (id, sentAt = Date.now()) => handlers.get('cuddle-relay-event')(base,{type:'cuddle', id, sentAt, signal:'cheer'});
   return { outcomes, receive, setHidden() { visible = false; },
     setFullscreen() { fullscreen = true; },
     confirm(id,...rest) { handlers.get('confirm-cuddle-render')(base,id,...rest); },
@@ -50,7 +50,7 @@ for (const reason of ['manual hidden','fullscreen before poll']) {
 test('valid render must be from the actual awaited receipt, at a still visible window; duplicates do not send',()=>{
   const first=runMain();
   const id='b'.repeat(24);
-  first.receive(id);
+  first.receive(id, Date.now() - 10_000); // small receiver clock skew within existing freshness checks
   first.confirm('c'.repeat(24),true);
   first.confirm(id,true);
   first.confirm(id,true);
@@ -73,7 +73,7 @@ test('renderer only sends positive confirmation after a genuine visible frame',(
     const brain={state:'cuddle',silent:false,update() {}};
     const c=vm.createContext({
       clock:{getDelta:()=>0.01}, performance:{now:()=>1000}, interactive:false,
-      brain, keepNearNest() {}, cat:{root:{visible:true},ready:true, 
+      brain, keepNearNest() {}, cat:{root:{visible:true},ready:true,
         loadError:null,quad:{material:{map:marker==='loaded-no-texture'?null:{}}},applyPose(){}},
       lastSilent:false, scene:{},camera:{}, renderer:{
         render() {steps.push('frame'); if(marker==='bad-render') throw Error('renderer');},

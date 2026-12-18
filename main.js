@@ -765,12 +765,8 @@ ipcMain.on('cuddle-relay-event', (event, value = {}) => {
     return;
   }
   if (displayReceipts.has(value.id)) return;
-  const remaining = Math.min(RECEIPT_TTL_MS, sentAt + RECEIPT_TTL_MS - Date.now());
-  if (remaining <= 0) {
-    win.webContents.send('cuddle-relay-send', { type: 'cuddle-not-rendered', id: value.id });
-    return;
-  }
-  displayReceipts.set(value.id, { timer: setTimeout(() => completeDisplayReceipt(value.id, false), remaining) });
+  // The relay owns the authoritative expiry; local timer is elapsed time, not remote wall-clock time.
+  displayReceipts.set(value.id, { timer: setTimeout(() => completeDisplayReceipt(value.id, false), RECEIPT_TTL_MS) });
   const signal = CUDDLE_SIGNALS.has(value.signal) ? value.signal : null;
   send('remote-cuddle', { id: value.id, sentAt, ...(signal ? { signal } : {}) });
 });

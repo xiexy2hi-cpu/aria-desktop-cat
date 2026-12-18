@@ -9,7 +9,8 @@ function patch(file,pairs) {
   }
   fs.writeFileSync(file,data);
 }
-if (process.env.GITHUB_ACTIONS !== 'true' || process.env.REF_FOR_LOOPBACK !== 'refs/heads/test/aria-pair-loopback-e2e') {
+const isolatedQaRefs=new Set(['refs/heads/test/aria-pair-loopback-e2e','refs/heads/test/aria-041-polish']);
+if (process.env.GITHUB_ACTIONS !== 'true' || !isolatedQaRefs.has(process.env.REF_FOR_LOOPBACK)) {
   throw new Error('Loopback build only belongs on the isolated QA runner');
 }
 patch('main.js',[
