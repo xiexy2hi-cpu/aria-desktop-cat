@@ -263,9 +263,64 @@ try {
   }
   await sleep(1100);
   await click(a,'testCuddle');await waitText(a,'testCuddleStatus','本机已用过免费测试');
+  // Keep B's actual pointer held across A's send and the relay's reply.
+  const held = await catPoint(pb);
+  const moveTo = {x:held.x+24, y:held.y-15};
+  const resumeAt = {x:held.x+48,y:held.y-24};
+  const pointerB = (type, point, down) => pb.call('Input.dispatchMouseEvent',{
+    type,...point,buttons:down?1:0,button:type==='mouseMoved'?'none':'left',
+    clickCount:type==='mouseMoved'?0:1,
+  });
+  const dragState = () => pb.eval('({state:__pet.brain.state,dragging:__pet.brain.dragging,x:__pet.brain.x})');
+  const rejected = 'TA 的桌宠未显示，未扣次数';
+  assert.ok(!(await text(pa,'touch-result'))?.includes(rejected),'Sender has stale failure text');
+  let dragFeedback;
+  try {
+    await pointerB('mouseMoved',held,false);
+    await pointerB('mousePressed',held,true);
+    await pointerB('mouseMoved',moveTo,true);
+    await until(async()=>{const s=await dragState();return s.state==='drag'&&s.dragging;},'B must be in a real held drag before A sends');
+    await pb.eval(`(() => {
+      const watch = window.__dragReceiptQa = {frames:0,interrupted:null,id:0};
+      const sample = () => {
+        const {state,dragging}=__pet.brain;
+        watch.frames++;
+        if (state!=='drag'||!dragging) watch.interrupted ??= {state,dragging};
+        watch.id=requestAnimationFrame(sample);
+      };
+      watch.id=requestAnimationFrame(sample);
+    })()`);
+    await pat(pa);
+    await waitText(pa,'touch-result',rejected);
+    dragFeedback=await text(pa,'touch-result');
+    const before=await dragState();
+    assert.equal(before.state,'drag');
+    assert.equal(before.dragging,true);
+    await pointerB('mouseMoved',resumeAt,true);
+    await until(async()=>{
+      const s=await dragState();
+      return s.state==='drag'&&s.dragging&&Math.abs(s.x-before.x)>.05;
+    },'B must still be able to move the held cat after A gets the reply');
+    await Promise.all([usage(a,0),usage(b,0)]);
+    const watch=await pb.eval(`(() => {
+      const w=window.__dragReceiptQa;cancelAnimationFrame(w.id);
+      return {frames:w.frames,interrupted:w.interrupted};
+    })()`);
+    assert.ok(watch.frames>0,'B renderer did not actually paint while held');
+    assert.equal(watch.interrupted,null,'B drag was interrupted or a cuddle frame was played while held');
+    console.log('Held B drag survived A touch, no receipt/debit, and B still moves:', JSON.stringify({frames:watch.frames,feedback:dragFeedback}));
+  } finally {
+    await pb.eval('window.__dragReceiptQa && cancelAnimationFrame(window.__dragReceiptQa.id)').catch(()=>{});
+    await pointerB('mouseReleased',resumeAt,false).catch(()=>{});
+  }
+  await until(async()=>{const s=await dragState();return !s.dragging && s.state!=='drag';},'B should exit drag after mouse-up');
+  await sleep(1300);
+  await Promise.all([usage(a,0),usage(b,0)]);
   await pat(pa);await waitText(pa,'touch-result','TA 已收到');
   const normalFrame=await until(()=>receive(pb),'Peer rendered normal touch');
   await Promise.all([usage(a,1),usage(b,1)]);
+  await sleep(900);
+  await Promise.all([usage(a,1),usage(b,1)]); // no late duplicate debit
   const signals=[];
   for(const [source,target,key,label,count] of [
     [pa,pb,'miss-you','贴贴',2], [pb,pa,'cheer','加油',3], [pa,pb,'goodnight','晚安',4],
@@ -290,7 +345,7 @@ try {
   await pat(pa);await waitText(pa,'touch-result','TA 不在线，未扣次数');await usage(a,4);
   await dockLeft(pa);
   await usage(a,4); // dragging doesn't send to the other device
-  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,offline:{used:4,feedback:'TA 不在线，未扣次数'},productionChanged:false};
+  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,offline:{used:4,feedback:'TA 不在线，未扣次数'},productionChanged:false};
   writeFileSync('aria-pair-e2e-results.json',JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));
 }finally{for(const c of conns)c.close()}
