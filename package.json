@@ -1,6 +1,6 @@
 {
   "name": "desktop-cat",
-  "version": "0.4.1-rc.2",
+  "version": "0.4.1-rc.3",
   "private": true,
   "description": "Aria小猫咪 - 圆润卡通风格的 Windows 桌面宠物",
   "main": "main.js",

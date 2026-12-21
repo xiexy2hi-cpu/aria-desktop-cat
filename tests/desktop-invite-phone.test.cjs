@@ -66,7 +66,7 @@ test('rapid phone clicks cannot double-create, and offline attempts never write 
 });
 test('desktop copy is a dedicated hit target rather than a cat drag or a pat',()=>{
   assert.match(startCode,/e\.button !== 0 \|\| phoneHit\(e\.clientX, e\.clientY\) \|\| !catHit/);
-  assert.match(startCode,/copied: '配对码已复制好了，喵！'/);
+  assert.match(startCode,/copied: '邀请复制好啦！整段发给 TA，我在这儿等。'/);
 });
 
 test('desktop joins a full invite only from its main frame, discloses no credential, and retains existing pairs', async () => {

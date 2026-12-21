@@ -18,7 +18,7 @@ jobs:
           cache: npm
       - name: Run regression tests
         shell: pwsh
-        run: node --test tests/pet-startup.test.cjs tests/drag.test.cjs
+        run: node --test "tests/*.test.*"
       - run: npm ci
       - run: npm run dist -- --publish never
       - name: Drive the installed pet from pointer input
@@ -48,5 +48,11 @@ jobs:
         with:
           name: Aria-drag-Windows-screenshots
           path: drag-shots/*.png
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aria-Windows-trial-app-asar
+          path: dist/win-unpacked/resources/app.asar
           if-no-files-found: error
           retention-days: 7

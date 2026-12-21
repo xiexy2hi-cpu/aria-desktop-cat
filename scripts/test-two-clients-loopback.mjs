@@ -162,6 +162,45 @@ async function dockLeft(pa) {
     },'Mouse edge drop did not save and display nest');
   } finally {await pa.eval('window.__dockQa?.abort()');}
 }
+const nestVisual = p => p.eval(`(() => {
+  const {brain,cat}=__pet;
+  return {home:brain.nestHomeX,x:brain.x,state:brain.state,lift:cat.root.parent.position.y,
+    empty:brain.nestHomeX===null,visible:!document.querySelector('#desktop-nest').hidden};
+})()`);
+async function moveNestOccupant(p, enter) {
+  const pts=await p.eval(`(() => {
+    const {brain,cat,camera}=__pet;
+    brain.tonightAwake=true;brain.setState('sit',120);
+    const v=cat.root.getWorldPosition(cat.root.position.clone());v.y+=.62;v.project(camera);
+    const bed=document.querySelector('#desktop-nest').getBoundingClientRect();
+    return {from:{x:Math.round((v.x*.5+.5)*innerWidth),y:Math.round((.5-v.y*.5)*innerHeight)},
+      dest:${enter} ? {x:Math.round(bed.left+bed.width/2),y:Math.round(bed.top+bed.height/2)}
+        : {x:Math.round(innerWidth*.56),y:Math.round(innerHeight*.46)}};
+  })()`);
+  const send=(type,point,held)=>p.call('Input.dispatchMouseEvent',{type,...point,buttons:held?1:0,
+    button:type==='mouseMoved'?'none':'left',clickCount:type==='mouseMoved'?0:1});
+  await sleep(85);
+  await send('mouseMoved',pts.from,false);
+  await send('mousePressed',pts.from,true);
+  try {
+    await until(()=>p.eval('__pet.brain.dragging'),'Could not lift Aria for nest occupancy check');
+    await send('mouseMoved',pts.dest,true);
+  } finally { await send('mouseReleased',pts.dest,false); }
+  await until(async()=>{
+    const [info,settings]=await Promise.all([nestVisual(p),p.eval('window.pet.getPetSettings()')]);
+    return info.visible && info.empty===!enter && settings.nest?.edge==='left' &&
+      settings.nestOccupied===enter && (enter ? info.lift>0 : info.lift===0);
+  },enter?'Could not drag Aria back into its bed':'Empty bed did not stay put after leaving');
+}
+async function verifyRestingInNest(p) {
+  await until(async()=> (await nestVisual(p)).state!=='fall','Aria did not settle into its bed');
+  for(const type of ['walk','run','pounce']){
+    await p.eval(`__pet.brain.setState(${JSON.stringify(type)}, 3)`);
+    const v=await nestVisual(p);
+    assert.equal(v.state,'sit','Nest must not accept travel animation '+type);
+    assert.ok(Number.isFinite(v.home) && Math.abs(v.x-v.home)<.02,'Nest cat drifted off center');
+  }
+}
 async function clickPhone(p) {
   const {x,y}=await until(()=>p.eval(`(() => {
     const el=document.getElementById('pair-phone');
@@ -188,7 +227,13 @@ if (process.argv.includes('--verify-nest-restart')) {
       return p.eval("window.pet.getPetSettings()");
     },'Nest not shown after restart');
     assert.equal(v.nest?.edge,'left');
-    console.log('Saved left-edge nest restored by a new Aria process');
+    assert.equal(v.nestOccupied,false);
+    await until(()=>p.eval("Boolean(window.__pet?.cat.ready)"),'Sprites did not load after restart');
+    const empty=await nestVisual(p);
+    assert.ok(empty.empty && empty.visible && empty.lift===0,'Restart unexpectedly put the cat back into the nest');
+    await moveNestOccupant(p,true);
+    await verifyRestingInNest(p);
+    console.log('Left-edge bed stays empty after restart; the cat can re-enter and stays centered');
   } finally {for(const c of conns)c.close()}
   process.exit(0);
 }
@@ -204,11 +249,11 @@ try {
     return b.width > 0 && Math.abs(b.y+b.height/2-a.y-a.height/2)<55 && Math.abs(b.x-a.x)<260;
   })()`),'Telephone did not sit by the nest');
   await clickPhone(pa);
-  await waitText(pa,'pair-phone-speech','配对码已复制好了，喵！');
+  await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
   const old=await until(()=>value(a,'inviteOut'),'First invitation from desktop phone');
   if (isolatedWindowsClipboard() !== old) throw Error('Desktop phone did not copy the entire invitation');
   await clickPhone(pa);
-  await waitText(pa,'pair-phone-speech','配对码已复制好了，喵！');
+  await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
   if (isolatedWindowsClipboard() !== old || await value(a,'inviteOut') !== old) throw Error('Repeated click changed a valid invitation');
   await pa.call('Emulation.setDefaultBackgroundColorOverride',{color:{r:237,g:243,b:251,a:1}});
   const clip=await pa.eval(`(() => {
@@ -231,7 +276,7 @@ try {
   await clickPairControl(pb,'open');
   await until(() => pb.eval("!document.querySelector('#desktop-pair-controls form').hidden"),'Desktop paste form opened');
   await pasteAndJoinDesktop(pb,old);
-  await waitText(pb,'desktop-pair-status','邀请已过期或已使用');
+  await waitText(pb,'desktop-pair-status','这份邀请过期或用过啦');
   await pasteAndJoinDesktop(pb,invite);
   await until(() => pb.eval("document.querySelector('#desktop-pair-controls form').hidden"),'Successful join closes the overlay');
   const online=async c=>await c.eval("state.relay?.pairState==='paired' && state.relay?.peerOnline===true && document.getElementById('pairPeerStatus').textContent.includes('在线')");
@@ -243,7 +288,7 @@ try {
   await b.eval("set('visible',false)");
   await until(async()=>await online(a)&&await online(b),'Hidden B stayed online');
   await pat(pa);
-  await waitText(pa,'touch-result','TA 的桌宠未显示，未扣次数');
+  await waitText(pa,'touch-result','TA 的小猫这会儿没露脸');
   await Promise.all([usage(a,0),usage(b,0)]);
   await sleep(1100);
   await clickPairControl(pa,'test');
@@ -255,7 +300,7 @@ try {
   const trials=[];
   for(const [from,fromPet,to,direction] of [[a,pa,pb,'A → B'],[b,pb,pa,'B → A']]){
     await clickPairControl(fromPet,'test');
-    await waitText(fromPet,'touch-result','测试成功，未扣次数');
+    await waitText(fromPet,'touch-result','试着贴贴，成功啦');
     await waitText(from,'testCuddleStatus','测试成功，TA 已收到');
     const frame=await until(()=>receive(to),'Peer rendered free test '+direction);
     await Promise.all([usage(a,0),usage(b,0)]);
@@ -272,7 +317,7 @@ try {
     clickCount:type==='mouseMoved'?0:1,
   });
   const dragState = () => pb.eval('({state:__pet.brain.state,dragging:__pet.brain.dragging,x:__pet.brain.x})');
-  const rejected = 'TA 的桌宠未显示，未扣次数';
+  const rejected = 'TA 的小猫这会儿没露脸';
   assert.ok(!(await text(pa,'touch-result'))?.includes(rejected),'Sender has stale failure text');
   let dragFeedback;
   try {
@@ -342,10 +387,15 @@ try {
   await pb.eval('window.pet.quit(); true').catch(()=>{});
   await until(()=>a.eval("state.relay.status==='connected' && !state.relay.peerOnline"),'A detects B closed');
   await sleep(1100);
-  await pat(pa);await waitText(pa,'touch-result','TA 不在线，未扣次数');await usage(a,4);
+  await pat(pa);await waitText(pa,'touch-result','TA 的小猫这会儿不在');await usage(a,4);
   await dockLeft(pa);
+  await verifyRestingInNest(pa);
+  await moveNestOccupant(pa,false);
+  await moveNestOccupant(pa,true);
+  await verifyRestingInNest(pa);
+  await moveNestOccupant(pa,false);
   await usage(a,4); // dragging doesn't send to the other device
-  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,offline:{used:4,feedback:'TA 不在线，未扣次数'},productionChanged:false};
+  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,nestRestLeaveReenter:true,offline:{used:4,feedback:'TA 的小猫这会儿不在'},productionChanged:false};
   writeFileSync('aria-pair-e2e-results.json',JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));
 }finally{for(const c of conns)c.close()}

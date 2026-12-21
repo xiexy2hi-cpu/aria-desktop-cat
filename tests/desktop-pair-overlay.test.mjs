@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeDesktopPairControls } from '../renderer/desktop-pair.mjs';
+import { desktopInviteError, makeDesktopPairControls } from '../renderer/desktop-pair.mjs';
 
 class Element {
   constructor(part) {
@@ -81,7 +81,7 @@ test('escape cancels; an expired invite surfaces a precise error and never trigg
   await p.form.fire('submit');
   assert.equal(joins,1);
   assert.equal(p.form.hidden,false);
-  assert.equal(p.status.textContent,'邀请已过期');
+  assert.equal(p.status.textContent,'这份邀请过期或用过啦，请 TA 再发一份。');
   assert.equal(p.submit.disabled,false);
   assert.equal(p.test.hidden,true);
 });
@@ -101,4 +101,10 @@ test('existing pairs on launch never nag; new guides time out and stay hidden wh
   clock();
   tick();
   assert.equal(p.test.hidden,true);
+});
+
+test('desk-side pairing errors are actionable without exposing network details', () => {
+  assert.match(desktopInviteError(new Error('邀请使用了其他中继，请到设置中确认后再加入')), /到设置里确认/);
+  assert.match(desktopInviteError(new Error('你已发出邀请。请让 TA 接受，或先在设置里取消自己的邀请')), /先让 TA 接住你的/);
+  assert.equal(desktopInviteError(new Error('中继服务返回 HTTP 502 https://private.example/')), '还没接住这份邀请，等一下再试试。');
 });

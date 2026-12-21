@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const load = p => fs.readFileSync(require('node:path').join(__dirname, '..', p), 'utf8').replace(/\r/g, '');
 
-function setup({ edgeDrop = () => null, nestPreview = { move() {}, hide() {} } } = {}) {
+function setup({ edgeDrop = () => null, nestPreview = { move() {}, hide() {} }, nestAt = null, nestAnchor = null, nestOccupied = false, nestDrop = (point,w,h,ppu) => {const anchor=edgeDrop(point.x,point.y,w,h,ppu);return anchor ? {anchor,occupied:true} : null;} } = {}) {
   const app = load('renderer/app.js');
   const behavior = load('renderer/behavior.js');
   const frames = load('renderer/catFrames.js');
@@ -17,9 +17,9 @@ function setup({ edgeDrop = () => null, nestPreview = { move() {}, hide() {} } }
     pose: {}, x: 0, y: 0, bounds: 8, pet: () => pet++, onSound: s => sounds.push(s),
   });
   Object.assign(c, {
-    brain, edgeDrop, nestPreview, ppu:66,
-    window: {innerWidth:1600, innerHeight:900, addEventListener:(k,f)=>events.set(k,f), pet:{saveNest:anchor=>saved.push(anchor)}},
-    assignNest: anchor => assigned.push(anchor), catHit: () => true, phoneHit: () => false,
+    brain, nestDrop, nestAt, nestAnchor, nestOccupied, nestPad:{ getBoundingClientRect:()=>({left:15,right:130,top:300,bottom:330}) }, nestPreview, ppu:66, innerWidth:1600,innerHeight:900,
+    window: {innerWidth:1600, innerHeight:900, addEventListener:(k,f)=>events.set(k,f), pet:{saveNest:(anchor,occupied)=>saved.push(occupied===undefined?anchor:{anchor,occupied})}},
+    assignNest: (anchor,initial,occupied) => {assigned.push(anchor);c.nestOccupied=occupied??true;}, catHit: () => true, phoneHit: () => false,
     screenToWorld: (x, y) => ({x: x / 66, y: (400 - y) / 66}),
     cat: {root: {position: {x: 0, y: 0}}},
     signalMenu: {contains:() => false, close() {}, isOpen:() => false},
@@ -158,4 +158,44 @@ test('a missed release or an interrupted tap does not send a touch or place a ne
   fire('pointerup',0,365,1,0);
   assert.deepEqual(saved,[]);
   assert.deepEqual(counts(),{sent:0,pet:0});
+});
+
+
+test('leave and re-enter the same displayed bed with real renderer pointer handlers', async () => {
+  const {nestDrop}=await import('../renderer/nest.mjs');
+  const nestAnchor={edge:'left',position:.4};
+  const {fire,brain,c,saved}=setup({nestDrop,nestAnchor,nestAt:{x:-8,y:4},nestOccupied:true});
+  fire('pointerdown',65,270);
+  fire('pointermove',500,270);
+  fire('pointercancel',500,270);
+  assert.deepEqual(saved,[]);
+  assert.equal(brain.x,-8);
+  fire('pointerdown',65,270);
+  fire('pointermove',400,230);
+  fire('pointerup',400,230);
+  assert.deepEqual(saved,[{anchor:nestAnchor,occupied:false}]);
+  assert.ok(brain.x>-8);
+  fire('pointerdown',400,230);
+  fire('pointermove',65,268);
+  fire('pointerup',65,268);
+  assert.deepEqual(saved,[{anchor:nestAnchor,occupied:false},{anchor:nestAnchor,occupied:true}]);
+  assert.equal(c.nestOccupied,true);
+  assert.equal(brain.x,-8);
+});
+
+test('a docked cat cannot select walking, running, or pouncing, but can after leaving', () => {
+  const {brain}=setup();
+  brain.hideFood=()=>{};brain.endPounce=()=>{};brain.startPounce=()=>{};
+  brain.setNestHome(-4);
+  for(const state of ['walk','run','pounce']) {
+    brain.setState(state,60);
+    assert.equal(brain.state,'sit');
+  }
+  for(const state of ['sit','nap','groom','cuddle']) {
+    brain.setState(state,60);
+    assert.equal(brain.state,state);
+  }
+  brain.setNestHome(null);
+  brain.setState('walk',60);
+  assert.equal(brain.state,'walk');
 });

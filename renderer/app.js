@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createFramesCat } from './catFrames.js';
 import { PetBrain } from './behavior.js';
 import { Sound } from './audio.js';
-import { edgeDrop, nestWorld } from './nest.mjs';
+import { nestDrop, nestWorld } from './nest.mjs';
 import { mountNestPreview, nestLift, paintNest } from './nest-preview.mjs';
 import { makeSignalMenu, signalLabels } from './signals-menu.mjs';
 
@@ -52,6 +52,7 @@ let interactive = false;
 let silentNow = false;
 let nestAnchor = null;
 let nestAt = null;
+let nestOccupied = false;
 const nestPad = document.getElementById('desktop-nest');
 const nestFront = document.getElementById('nest-front');
 const nestContact = document.getElementById('nest-contact');
@@ -80,42 +81,26 @@ function layout() {
 
 function layoutNest() {
   nestAt = nestWorld(nestAnchor, brain.bounds, innerHeight, ppu);
+  brain.setNestHome(nestOccupied ? nestAt?.x ?? null : null);
   // Give the raised bed's front wall room below the cat's feet at the taskbar.
-  petLayer.position.y = nestLift(nestAt, innerHeight, ppu);
-  const point = nestAt && worldToScreen(nestAt.x, 0);
+  const lift = nestLift(nestAt, innerHeight, ppu);
+  petLayer.position.y = nestOccupied ? lift : 0;
+  const point = nestAt && worldToScreen(nestAt.x, lift - petLayer.position.y);
   paintNest(nestPad, nestAt, point, ppu);
   paintNest(nestFront, nestAt, point, ppu);
 }
 
-function assignNest(anchor, initial = false) {
+function assignNest(anchor, initial = false, occupied = Boolean(anchor)) {
   const worldY = brain.y + petLayer.position.y;
   nestAnchor = anchor;
+  nestOccupied = occupied;
   layoutNest();
-  if (nestAt) brain.x = nestAt.x;
+  if (nestOccupied && nestAt) brain.x = nestAt.x;
   brain.y = initial ? 0 : Math.max(0, worldY - petLayer.position.y);
   brain.pose.x = brain.x;
   brain.pose.y = brain.y;
 }
 
-function keepNearNest(dt) {
-  if (!nestAt || grab || brain.state === 'fall') return;
-  const lo = Math.max(-brain.bounds, nestAt.x - 0.85);
-  const hi = Math.min(brain.bounds, nestAt.x + 0.85);
-  const clipped = Math.min(hi, Math.max(lo, brain.x));
-  if (clipped !== brain.x) {
-    const diff = clipped - brain.x;
-    const speed = Math.min(1, dt * 4);
-    brain.x = Math.abs(diff) < 0.025 ? clipped : brain.x + diff * speed;
-    brain.pose.x = brain.x;
-    if (brain.state === 'walk' || brain.state === 'run') brain.dir = Math.sign(diff);
-  } else if (brain.state === 'sleep' || brain.state === 'nap') {
-    // The nest stays visible, and sleepy Aria gradually settles into it.
-    brain.x += (nestAt.x - brain.x) * Math.min(1, dt * 2);
-    brain.pose.x = brain.x;
-  }
-}
-
-// ---------------- 屏幕/世界坐标 ----------------
 function worldToScreen(x, y) {
   const v = new THREE.Vector3(x, y + petLayer.position.y, 0).project(camera);
   return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight };
@@ -141,14 +126,17 @@ let desktopPaired = false;
 let phoneBusy = false;
 let speechUntil = 0;
 const phoneMessages = {
-  copied: '配对码已复制好了，喵！',
-  paired: '已经配对好啦，喵！',
-  busy: '邀请正在准备，等一下喵。',
-  'create-failed': '还没生成配对码，检查网络后再试喵。',
-  'copy-failed': '这次没复制成功，再点一下喵。',
+  copied: '邀请复制好啦！整段发给 TA，我在这儿等。',
+  paired: '找到 TA 啦！',
+  busy: '等我一下，邀请还没准备好。',
+  'create-failed': '没能准备好邀请，等会儿再点一下。',
+  'copy-failed': '没复制好，再点一下电话试试。',
 };
 function setDesktopInviteState(value) {
   if (typeof value?.paired !== 'boolean') return;
+  if (desktopPairKnown && !desktopPaired && value.paired) {
+    phoneSpeechLine('找到 TA 啦！你们可以试着贴贴。', 4200);
+  }
   desktopPairKnown = true;
   desktopPaired = value.paired;
   desktopPairControls.setPairState(value);
@@ -169,7 +157,7 @@ function tickDesktopPhone() {
   if (!phone || !phoneSpeech) return;
   phone.hidden = !desktopPairKnown || desktopPaired || !!grab || !cat.ready || !cat.root.visible;
   if (!phone.hidden) {
-    // Keep the phone by the nest even when the cat wanders. Without a nest,
+    // Keep the phone beside the nest when docked. Without a nest,
     // it follows the cat so pairing is discoverable on the first launch.
     const pt = nestAt ? worldToScreen(nestAt.x, 0.25)
       : worldToScreen(cat.root.position.x, cat.root.position.y + .37);
@@ -193,7 +181,7 @@ function tickDesktopPhone() {
     const p = worldToScreen(cat.root.position.x, cat.root.position.y + 1.55);
     const left = Math.round(Math.max(8, Math.min(innerWidth - phoneSpeech.offsetWidth - 8, p.x - phoneSpeech.offsetWidth / 2)));
     phoneSpeech.style.left = left + 'px';
-    phoneSpeech.style.top = Math.round(Math.max(8, p.y - phoneSpeech.offsetHeight - 8)) + 'px';
+    phoneSpeech.style.top = Math.round(Math.max(8, p.y - phoneSpeech.offsetHeight - (desktopPaired ? 46 : 8))) + 'px';
     phoneSpeech.style.setProperty('--tail-x', Math.round(Math.max(12, Math.min(phoneSpeech.offsetWidth - 12, p.x - left))) + 'px');
   }
 }
@@ -202,13 +190,15 @@ phone?.addEventListener('click', async () => {
   if (phoneBusy || phone.hidden || grab || !window.pet?.copyDesktopInvite) return;
   phoneBusy = true;
   phone.disabled = true;
-  phoneSpeechLine('在准备配对邀请，喵…', 12_000);
+  phoneSpeechLine('我来写一份贴贴邀请…', 12_000);
   try {
     const result = await window.pet.copyDesktopInvite();
-    phoneSpeechLine(phoneMessages[result?.status] || phoneMessages['create-failed'], 3800);
+    if (!desktopPaired) {
+      phoneSpeechLine(phoneMessages[result?.status] || phoneMessages['create-failed'], 5500);
+    }
     if (result?.status === 'paired') setDesktopInviteState({ paired: true });
   } catch {
-    phoneSpeechLine(phoneMessages['create-failed'], 3800);
+    if (!desktopPaired) phoneSpeechLine(phoneMessages['create-failed'], 3800);
   } finally {
     phoneBusy = false;
     phone.disabled = false;
@@ -244,7 +234,7 @@ function moveGrab(e, showPreview = true) {
   const w = screenToWorld(e.clientX, e.clientY);
   brain.x = Math.max(-brain.bounds, Math.min(brain.bounds, w.x + grab.offsetX));
   brain.y = Math.max(0, w.y + grab.offsetY);
-  if (showPreview) nestPreview.move(e.clientX, e.clientY, window.innerWidth, window.innerHeight, ppu, brain.bounds);
+  if (showPreview) nestPreview.move(e.clientX, e.clientY, innerWidth, innerHeight, ppu, brain.bounds);
 }
 
 window.addEventListener('pointermove', (e) => {
@@ -290,11 +280,19 @@ function endGrab(e, cancelled = false) {
     brain.pet();
     sendLocalCuddle();
   } else {
-    const anchor = !cancelled && moved && edgeDrop(e.clientX, e.clientY, window.innerWidth, window.innerHeight, ppu);
-    if (anchor) {
-      assignNest(anchor);
-      window.pet?.saveNest?.(anchor);
+    if (!cancelled && moved) {
+      const box = nestAt && nestPad.getBoundingClientRect();
+      const point = { x: e.clientX, y: e.clientY };
+      const placement = nestDrop(point, innerWidth, innerHeight, ppu, box);
+      if (placement?.anchor) {
+        assignNest(placement.anchor);
+        window.pet?.saveNest?.(placement.anchor);
+      } else if (placement && nestAnchor && placement.occupied !== nestOccupied) {
+        assignNest(nestAnchor, false, placement.occupied);
+        window.pet?.saveNest?.(nestAnchor, placement.occupied);
+      }
     }
+    if (nestOccupied && nestAt) brain.x = nestAt.x;
     brain.drop();
   }
   setInteractive(!cancelled && catHit(e.clientX, e.clientY));
@@ -359,32 +357,36 @@ setInterval(() => {
 // ---------------- 与主进程通信 ----------------
 // 托盘/主进程下发的命令：集中在这里，便于测试时直接调用
 const incomingReceipts = new Set();
-const resultLabels = {
-  sending: '正在发送贴贴…', received: 'TA 已收到',
-  'not-rendered': 'TA 的桌宠未显示，未扣次数',
-  'peer-offline': 'TA 不在线，未扣次数', 'local-offline': '本机未连上，未发送',
-  limit: '免费次数已用完', busy: '上一条贴贴还在发送',
-  unpaired: '还没配对', paused: '贴贴同步已暂停',
-  'test-used': '本机已用过免费测试', 'peer-upgrade': '请让 TA 更新 Aria 后再测试',
-  forwarded: '已转发，当前版本无法确认桌面显示', unconfirmed: '未确认送达，请查看剩余次数',
-};
+const resultLabels = Object.freeze({
+  received: 'TA 已收到',
+  'not-rendered': 'TA 的小猫这会儿没露脸',
+  'peer-offline': 'TA 的小猫这会儿不在', 'local-offline': '这次没能贴到，喵',
+  limit: '先歇会儿吧，喵', unpaired: '先找只小猫作伴吧',
+});
 let resultUntil = 0;
 function showTouchResult(value) {
   const bubble = document.getElementById('touch-result');
-  if (!bubble || !resultLabels[value?.status]) return;
-  const signal = signalLabels.get(value.signal);
-  bubble.textContent = value.test && value.status === 'received'
-    ? '测试成功，未扣次数'
-    : signal && value.status === 'sending'
-      ? `正在发送「${signal.tag}」…`
-      : signal && value.status === 'received'
-        ? `TA 已收到「${signal.tag}」`
-        : signal && value.status === 'peer-upgrade'
-          ? 'TA 需要更新 Aria 才能收到暗号'
-          : resultLabels[value.status];
-  bubble.dataset.kind = value.status;
+  if (!bubble) return;
+  const status = value?.status;
+  const signal = signalLabels.get(value?.signal);
+  const uncertain = (status === 'forwarded' || status === 'unconfirmed') && (signal || value?.test);
+  const label = uncertain
+    ? '喵，还不知道 TA 有没有收到。'
+    : Object.hasOwn(resultLabels, status) ? resultLabels[status] : null;
+  // Protocol-only states are silent on the desktop and must clear any earlier receipt.
+  if (!label) {
+    bubble.hidden = true;
+    bubble.textContent = '';
+    delete bubble.dataset.kind;
+    resultUntil = 0;
+    return;
+  }
+  bubble.textContent = status === 'received'
+    ? value.test ? '试着贴贴，成功啦' : signal ? `TA 已收到「${signal.tag}」` : label
+    : label;
+  bubble.dataset.kind = status;
   bubble.hidden = false;
-  resultUntil = performance.now() + (value.status === 'sending' ? 8100 : 3600);
+  resultUntil = performance.now() + 2600;
 }
 function tickTouchResult() {
   if (!resultUntil) return;
@@ -491,7 +493,7 @@ async function boot() {
       scaleSetting = settings.scale;
       layout();
     }
-    if (settings.nest && !grab) assignNest(settings.nest, true);
+    if (settings.nest && !grab) assignNest(settings.nest, true, settings.nestOccupied !== false);
     if (typeof settings.mute === 'boolean') sound.muted = settings.mute;
   } catch (error) {
     console.warn('[startup] 读取外观设置失败，沿用默认值', error);
@@ -515,12 +517,11 @@ function frame() {
   }
 
   brain.update(dt, now, t);
-  keepNearNest(dt);
   cat.applyPose(dt, t);
   if (nestAt) {
     const offset = cat.root.position.x - nestAt.x;
     const lift = Math.max(0, cat.root.position.y);
-    const contact = grab ? 0 : Math.max(0, 1 - lift * 4) * Math.max(0, 1 - Math.abs(offset) / .76);
+    const contact = (grab || !nestOccupied) ? 0 : Math.max(0, 1 - lift * 4) * Math.max(0, 1 - Math.abs(offset) / .76);
     nestContact.style.setProperty('--contact-opacity', contact.toFixed(2));
     nestContact.style.setProperty('--contact-x', Math.round(ppu * offset * 1.7) + 'px');
   }

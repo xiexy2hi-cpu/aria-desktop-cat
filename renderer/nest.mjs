@@ -27,3 +27,17 @@ export function nestWorld(anchor, bounds, height, scalePx) {
     default: return null;
   }
 }
+
+
+export function containsNestDrop({x,y}, box, ppu) {
+  // The pointer holds Aria around the upper body, not down at its feet.
+  return x >= box.left && x <= box.right && y >= box.top - ppu * .76 && y <= box.bottom + ppu * .12;
+}
+
+export function nestDrop(point, width, height, ppu, box) {
+  const {x,y} = point;
+  if (x < 0 || y < 0 || x >= width || y >= height) return null;
+  if (box && containsNestDrop(point, box, ppu)) return {occupied:true};
+  const anchor = edgeDrop(x, y, width, height, ppu);
+  return anchor ? {anchor,occupied:true} : {occupied:false};
+}

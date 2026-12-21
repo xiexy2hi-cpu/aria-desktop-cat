@@ -33,6 +33,7 @@ const CUDDLE_SIGNALS = new Map([['miss-you', '贴贴'], ['cheer', '加油'], ['g
 const settings = {
   scale: 1,
   nest: null,
+  nestOccupied: true,
   hideWhenFullscreen: true,
   mute: false,
   tonightAwake: false,
@@ -59,6 +60,7 @@ function loadSettings() {
     /* 首次运行 */
   }
   settings.nest = normalizeNest(settings.nest);
+  settings.nestOccupied = settings.nestOccupied !== false;
   settings.hideWhenFullscreen = settings.hideWhenFullscreen !== false;
   if (!settings.cuddleRelayUrl) settings.cuddleRelayUrl = DEFAULT_CUDDLE_RELAY_URL;
 }
@@ -699,15 +701,16 @@ ipcMain.handle('get-pet-settings', (event) => {
     event.senderFrame !== win.webContents.mainFrame) {
     throw new Error('只能从桌面猫主窗口读取外观设置');
   }
-  return { scale: settings.scale, mute: settings.mute, ...(settings.nest ? { nest: settings.nest } : {}) };
+  return { scale: settings.scale, mute: settings.mute, ...(settings.nest ? { nest: settings.nest, nestOccupied: settings.nestOccupied } : {}) };
 });
 
-ipcMain.on('desktop-nest-place', (event, value) => {
+ipcMain.on('desktop-nest-place', (event, value, occupied = true) => {
   if (!win || win.isDestroyed() || event.sender !== win.webContents ||
       event.senderFrame !== win.webContents.mainFrame) return;
   const nest = normalizeNest(value);
-  if (!nest) return;
+  if (!nest || typeof occupied !== 'boolean') return;
   settings.nest = nest;
+  settings.nestOccupied = occupied;
   saveSettings();
   if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('cmd', { cmd: 'settings', value: { nest } });
 });
@@ -1065,6 +1068,7 @@ ipcMain.handle('set-setting', (_e, key, value) => {
     case 'resetNest':
       if (!isSettingsSender(_e)) throw new Error('只能从设置窗口重置猫窝');
       settings.nest = null;
+      settings.nestOccupied = true;
       saveSettings();
       send('desktop-nest-reset');
       break;
