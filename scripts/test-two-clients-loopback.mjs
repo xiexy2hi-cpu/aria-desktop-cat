@@ -168,6 +168,8 @@ const nestVisual = p => p.eval(`(() => {
     empty:brain.nestHomeX===null,visible:!document.querySelector('#desktop-nest').hidden};
 })()`);
 async function moveNestOccupant(p, enter) {
+  await until(()=>p.eval("!__pet.brain.dragging && __pet.brain.state !== 'fall' && Math.abs(__pet.brain.y)<.025"),
+    enter?'Cat did not land outside before re-entry':'Cat did not settle in its bed before leaving');
   const pts=await p.eval(`(() => {
     const {brain,cat,camera}=__pet;
     brain.tonightAwake=true;brain.setState('sit',120);
@@ -183,7 +185,11 @@ async function moveNestOccupant(p, enter) {
   await send('mouseMoved',pts.from,false);
   await send('mousePressed',pts.from,true);
   try {
-    await until(()=>p.eval('__pet.brain.dragging'),'Could not lift Aria for nest occupancy check');
+    try {
+      await until(()=>p.eval('__pet.brain.dragging'),enter?'Could not lift free cat for re-entry':'Could not lift cat out of its bed',3000);
+    } catch (error) {
+      throw Error(error.message+' | '+JSON.stringify({pts,cat:await nestVisual(p)}));
+    }
     await send('mouseMoved',pts.dest,true);
   } finally { await send('mouseReleased',pts.dest,false); }
   await until(async()=>{
