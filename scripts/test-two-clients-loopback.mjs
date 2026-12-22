@@ -248,6 +248,23 @@ try {
   await Promise.all([a,b].map(c=>until(()=>c.eval("Boolean(state?.version)"),'Settings booted')));
   await Promise.all([pa,pb].map(c=>until(()=>c.eval("Boolean(window.__pet?.cat.ready && !window.__pet?.cat.loadError)"),'Cat sprites loaded')));
   for(const c of [a,b]) assert.equal(await c.eval("state.relay.relayUrl"),'http://127.0.0.1:8791');
+  // Synthetic renderer-only status checks supplement the real sends below.
+  // This verifies visible, readable, nonblocking feedback even for a legacy status.
+  for(const [status,label] of [
+    ['sending','小猫正在带话'], ['forwarded','暗号寄出啦，还没收到回音'],
+    ['unconfirmed','还没确认送到'], ['peer-upgrade','TA 的小猫还没学会这个暗号'],
+  ]){
+    await pa.eval(`__pet.cmd({cmd:'cuddle-result',value:{status:${JSON.stringify(status)}}})`);
+    await waitText(pa,'touch-result',label);
+    await until(()=>pa.eval(`(() => {
+      const q=document.querySelector('#touch-result'), r=q.getBoundingClientRect();
+      const css=getComputedStyle(q);
+      return !q.hidden && r.width>0 && r.height>0 && r.left>=0 && r.right<=innerWidth+1 &&
+        r.top>=0 && r.bottom<=innerHeight+1 && q.scrollWidth<=q.clientWidth+1 &&
+        css.pointerEvents==='none';
+    })()`),'The cat feedback bubble was clipped or blocked clicks');
+  }
+  await pa.eval("__pet.cmd({cmd:'cuddle-result',value:{status:'unknown-test-state'}})");
   await dockLeft(pa);
   await until(()=>pa.eval(`(() => {
     const a=document.getElementById('desktop-nest').getBoundingClientRect();
@@ -294,7 +311,7 @@ try {
   await b.eval("set('visible',false)");
   await until(async()=>await online(a)&&await online(b),'Hidden B stayed online');
   await pat(pa);
-  await waitText(pa,'touch-result','TA 的小猫这会儿没露脸');
+  await waitText(pa,'touch-result','TA 的小猫不方便接信，这次没扣次数。');
   await Promise.all([usage(a,0),usage(b,0)]);
   await sleep(1100);
   await clickPairControl(pa,'test');
@@ -323,7 +340,7 @@ try {
     clickCount:type==='mouseMoved'?0:1,
   });
   const dragState = () => pb.eval('({state:__pet.brain.state,dragging:__pet.brain.dragging,x:__pet.brain.x})');
-  const rejected = 'TA 的小猫这会儿没露脸';
+  const rejected = 'TA 的小猫不方便接信，这次没扣次数。';
   assert.ok(!(await text(pa,'touch-result'))?.includes(rejected),'Sender has stale failure text');
   let dragFeedback;
   try {
@@ -393,7 +410,7 @@ try {
   await pb.eval('window.pet.quit(); true').catch(()=>{});
   await until(()=>a.eval("state.relay.status==='connected' && !state.relay.peerOnline"),'A detects B closed');
   await sleep(1100);
-  await pat(pa);await waitText(pa,'touch-result','TA 的小猫这会儿不在');await usage(a,4);
+  await pat(pa);await waitText(pa,'touch-result','TA 的小猫不在线，这次没扣次数。');await usage(a,4);
   await dockLeft(pa);
   await verifyRestingInNest(pa);
   await moveNestOccupant(pa,false);
@@ -401,7 +418,7 @@ try {
   await verifyRestingInNest(pa);
   await moveNestOccupant(pa,false);
   await usage(a,4); // dragging doesn't send to the other device
-  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,nestRestLeaveReenter:true,offline:{used:4,feedback:'TA 的小猫这会儿不在'},productionChanged:false};
+  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,nestRestLeaveReenter:true,offline:{used:4,feedback:'TA 的小猫不在线，这次没扣次数。'},productionChanged:false};
   writeFileSync('aria-pair-e2e-results.json',JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));
 }finally{for(const c of conns)c.close()}

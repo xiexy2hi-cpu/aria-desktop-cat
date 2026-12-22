@@ -358,22 +358,26 @@ setInterval(() => {
 // 托盘/主进程下发的命令：集中在这里，便于测试时直接调用
 const incomingReceipts = new Set();
 const resultLabels = Object.freeze({
+  sending: '小猫正在带话…',
   received: 'TA 已收到',
-  'not-rendered': 'TA 的小猫这会儿没露脸',
-  'peer-offline': 'TA 的小猫这会儿不在', 'local-offline': '这次没能贴到，喵',
-  limit: '先歇会儿吧，喵', unpaired: '先找只小猫作伴吧',
+  forwarded: '暗号寄出啦，还没收到回音。',
+  unconfirmed: '还没确认送到，先看看剩余次数再试。',
+  'peer-upgrade': 'TA 的小猫还没学会这个暗号，提醒 TA 更新一下吧。',
+  busy: '上一条还在等回音，先等等。',
+  paused: '贴贴已暂停，可在设置里打开。',
+  'test-used': '这台电脑的免费试贴已用过，仍可正常贴贴。',
+  'local-offline': '我这边没连上，这次没送出，连好再试。',
+  'peer-offline': 'TA 的小猫不在线，这次没扣次数。',
+  'not-rendered': 'TA 的小猫不方便接信，这次没扣次数。',
+  limit: '免费贴贴次数用完啦，去设置里解锁吧。',
+  unpaired: '还没配对，先请一只小猫来作伴吧。',
 });
 let resultUntil = 0;
 function showTouchResult(value) {
   const bubble = document.getElementById('touch-result');
   if (!bubble) return;
   const status = value?.status;
-  const signal = signalLabels.get(value?.signal);
-  const uncertain = (status === 'forwarded' || status === 'unconfirmed') && (signal || value?.test);
-  const label = uncertain
-    ? '喵，还不知道 TA 有没有收到。'
-    : Object.hasOwn(resultLabels, status) ? resultLabels[status] : null;
-  // Protocol-only states are silent on the desktop and must clear any earlier receipt.
+  const label = Object.hasOwn(resultLabels, status) ? resultLabels[status] : null;
   if (!label) {
     bubble.hidden = true;
     bubble.textContent = '';
@@ -381,12 +385,13 @@ function showTouchResult(value) {
     resultUntil = 0;
     return;
   }
+  const signal = signalLabels.get(value?.signal);
   bubble.textContent = status === 'received'
-    ? value.test ? '试着贴贴，成功啦' : signal ? `TA 已收到「${signal.tag}」` : label
+    ? value.test ? '试着贴贴，成功啦！这次没扣次数。' : signal ? `TA 已收到「${signal.tag}」` : label
     : label;
   bubble.dataset.kind = status;
   bubble.hidden = false;
-  resultUntil = performance.now() + 2600;
+  resultUntil = performance.now() + (status === 'sending' ? 8100 : 3000);
 }
 function tickTouchResult() {
   if (!resultUntil) return;
