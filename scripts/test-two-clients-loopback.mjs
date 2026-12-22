@@ -218,6 +218,33 @@ async function clickPhone(p) {
   await p.call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,buttons:1,button:'left',clickCount:1});
   await p.call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,buttons:0,button:'left',clickCount:1});
 }
+// Validate the *actual rendered* rectangles, not merely visible text.
+async function assertBubbleAvoidance(p, ids) {
+  await until(()=>p.eval(`(() => {
+    const ids=${JSON.stringify(ids)};
+    const rect=el=>el.getBoundingClientRect();
+    const visible=el=>el && !el.hidden && el.offsetWidth && el.offsetHeight && getComputedStyle(el).visibility==='visible';
+    const overlays=ids.map(id=>document.getElementById(id));
+    if(!overlays.every(visible)) return false;
+    const cat=__pet.cat, quad=cat.quad;
+    const w=quad.geometry.parameters.width/2,h=quad.geometry.parameters.height/2;
+    const points=[];
+    for(const x of [-w,w])for(const y of [-h,h]){
+      const v=cat.root.position.clone().set(x,y,0).applyMatrix4(quad.matrixWorld).project(__pet.camera);
+      points.push({x:(v.x+1)*innerWidth/2,y:(1-v.y)*innerHeight/2});
+    }
+    const catBox={left:Math.min(...points.map(p=>p.x)),right:Math.max(...points.map(p=>p.x)),
+      top:Math.min(...points.map(p=>p.y)),bottom:Math.max(...points.map(p=>p.y))};
+    const blocks=[catBox,...[...document.querySelectorAll('#desktop-nest,#nest-front,#desktop-nest-preview,#pair-phone,#desktop-pair-controls > *,#cat-signal-menu')].filter(visible).map(rect)];
+    const overlap=(a,b)=>a.left<b.right+2 && a.right>b.left-2 && a.top<b.bottom+2 && a.bottom>b.top-2;
+    for(const el of overlays){
+      const r=rect(el);
+      if(r.left<0 || r.top<0 || r.right>innerWidth || r.bottom>innerHeight || blocks.some(b=>overlap(r,b))) return false;
+      blocks.push(r);
+    }
+    return true;
+  })()`),'Concurrent bubbles overlapped a cat, prop, another bubble, or interactive control');
+}
 function isolatedWindowsClipboard() {
   const base64=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
     '[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string](Get-Clipboard -Raw)))'],
@@ -261,7 +288,7 @@ try {
       const css=getComputedStyle(q);
       return !q.hidden && r.width>0 && r.height>0 && r.left>=0 && r.right<=innerWidth+1 &&
         r.top>=0 && r.bottom<=innerHeight+1 && q.scrollWidth<=q.clientWidth+1 &&
-        css.pointerEvents==='none';
+        css.pointerEvents==='none' && css.visibility==='visible';
     })()`),'The cat feedback bubble was clipped or blocked clicks');
   }
   await pa.eval("__pet.cmd({cmd:'cuddle-result',value:{status:'unknown-test-state'}})");
@@ -278,17 +305,24 @@ try {
   await clickPhone(pa);
   await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
   if (isolatedWindowsClipboard() !== old || await value(a,'inviteOut') !== old) throw Error('Repeated click changed a valid invitation');
+  // The phone invitation is a real action. A concurrent synthetic result
+  // recreates the reported overlapping double-bubble case while docked.
+  await pa.eval("__pet.cmd({cmd:'cuddle-result',value:{status:'peer-upgrade'}})");
+  await assertBubbleAvoidance(pa,['pair-phone-speech','touch-result']);
+
   await pa.call('Emulation.setDefaultBackgroundColorOverride',{color:{r:237,g:243,b:251,a:1}});
   const clip=await pa.eval(`(() => {
     const phone=document.getElementById('pair-phone').getBoundingClientRect();
     const bubble=document.getElementById('pair-phone-speech').getBoundingClientRect();
+    const result=document.getElementById('touch-result').getBoundingClientRect();
     const nest=document.getElementById('desktop-nest').getBoundingClientRect();
-    const x=Math.max(0,Math.floor(Math.min(phone.left,bubble.left,nest.left)-10));
-    const y=Math.max(0,Math.floor(Math.min(phone.top,bubble.top,nest.top)-14));
+    const x=Math.max(0,Math.floor(Math.min(phone.left,bubble.left,nest.left,result.left)-10));
+    const y=Math.max(0,Math.floor(Math.min(phone.top,bubble.top,nest.top,result.top)-14));
     return {x,y,width:Math.min(440,innerWidth-x),height:Math.min(innerHeight-y,Math.ceil(nest.bottom-y+25)),scale:1};
   })()`);
   const shot=await pa.call('Page.captureScreenshot',{format:'png',clip});
   writeFileSync('aria-phone-invite-ui.png',Buffer.from(shot.data,'base64'));
+  await pa.eval("__pet.cmd({cmd:'cuddle-result',value:{status:'unknown-test-state'}})");
   await a.eval("window.pet.setSetting('resetNest',true)");
   await until(()=>pa.eval("document.getElementById('desktop-nest').hidden"),'Nest did not reset after telephone test');
   await click(a,'chooseInvite');
@@ -306,6 +340,7 @@ try {
   await until(async()=>(await online(a))&&(await online(b)),'Both real clients online');
   await Promise.all([usage(a,0),usage(b,0)]);
   await until(()=>pa.eval("document.getElementById('pair-phone').hidden"),'Phone remained visible after pairing');
+
   // Call the same async Settings action as the button and await its native IPC.
   // Visibility is session-only and deliberately absent from getSettings().
   await b.eval("set('visible',false)");

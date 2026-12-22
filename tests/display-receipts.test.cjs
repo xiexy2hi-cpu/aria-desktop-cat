@@ -81,7 +81,7 @@ test('renderer only sends positive confirmation after a genuine visible frame',(
       }, grab:null, nestAt:null, incomingReceipts:new Set(['a']),
       document:{visibilityState:marker==='hidden'?'hidden':'visible'},
       window:{pet:{confirmCuddleRender(id,rendered){steps.push('confirmation');confirmations.push([id,rendered]);}}},
-      tickTouchResult() {},tickTouchSignal(){},tickDesktopPhone(){}, requestAnimationFrame(){},updatePhoneAffordance(){},
+      tickBubbleLayout(){}, requestAnimationFrame(){},updatePhoneAffordance(){},
       tickDesktopPairOverlay(){},updateDesktopPairOverlay(){}, updateDesktopPair(){}, updateSignalMenu(){},
     });
     const start=appCode.indexOf('function frame()');

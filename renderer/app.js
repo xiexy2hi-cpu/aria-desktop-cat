@@ -1,3 +1,4 @@
+import { placeBubbles } from './bubble-layout.mjs';
 import { makeDesktopPairControls } from './desktop-pair.mjs';
 import * as THREE from 'three';
 import { createFramesCat } from './catFrames.js';
@@ -149,6 +150,7 @@ function phoneHit(px, py) {
 }
 function phoneSpeechLine(text, duration) {
   if (!phoneSpeech) return;
+  phoneSpeech.dataset.deferred = 'false';
   phoneSpeech.textContent = text;
   phoneSpeech.hidden = false;
   speechUntil = performance.now() + duration;
@@ -176,13 +178,6 @@ function tickDesktopPhone() {
   if (speechUntil && performance.now() >= speechUntil) {
     phoneSpeech.hidden = true;
     speechUntil = 0;
-  }
-  if (!phoneSpeech.hidden) {
-    const p = worldToScreen(cat.root.position.x, cat.root.position.y + 1.55);
-    const left = Math.round(Math.max(8, Math.min(innerWidth - phoneSpeech.offsetWidth - 8, p.x - phoneSpeech.offsetWidth / 2)));
-    phoneSpeech.style.left = left + 'px';
-    phoneSpeech.style.top = Math.round(Math.max(8, p.y - phoneSpeech.offsetHeight - (desktopPaired ? 46 : 8))) + 'px';
-    phoneSpeech.style.setProperty('--tail-x', Math.round(Math.max(12, Math.min(phoneSpeech.offsetWidth - 12, p.x - left))) + 'px');
   }
 }
 
@@ -389,6 +384,7 @@ function showTouchResult(value) {
   bubble.textContent = status === 'received'
     ? value.test ? '试着贴贴，成功啦！这次没扣次数。' : signal ? `TA 已收到「${signal.tag}」` : label
     : label;
+  bubble.dataset.deferred = 'false';
   bubble.dataset.kind = status;
   bubble.hidden = false;
   resultUntil = performance.now() + (status === 'sending' ? 8100 : 3000);
@@ -401,9 +397,6 @@ function tickTouchResult() {
     resultUntil = 0;
     return;
   }
-  const pos = worldToScreen(cat.root.position.x, cat.root.position.y + 1.55);
-  bubble.style.left = Math.max(8, Math.min(window.innerWidth-bubble.offsetWidth-8, pos.x-bubble.offsetWidth/2)) + 'px';
-  bubble.style.top = Math.max(8, pos.y-bubble.offsetHeight-4) + 'px';
 }
 function tickTouchSignal() {
   const label = document.getElementById('touch-signal');
@@ -414,16 +407,59 @@ function tickTouchSignal() {
     label.hidden = true;
     return;
   }
-  // Position from the actual rendered cat; mirror to the other side near the edge.
-  const pos = worldToScreen(cat.root.position.x, cat.root.position.y + 1.30);
   if (label.dataset.signal !== kind) {
     label.dataset.signal = kind;
     label.textContent = signal.art;
   }
   label.hidden = false;
-  const side = pos.x + label.offsetWidth + 38 < window.innerWidth ? pos.x + 36 : pos.x - label.offsetWidth - 36;
-  label.style.left = Math.max(7, side) + 'px';
-  label.style.top = Math.max(7, pos.y - label.offsetHeight / 2) + 'px';
+}
+// Project the actual animated sprite, including drag rotation and cheer hop.
+function renderedCatBounds() {
+  const quad = cat.quad;
+  const halfW = quad.geometry.parameters.width / 2;
+  const halfH = quad.geometry.parameters.height / 2;
+  const points = [];
+  for (const x of [-halfW, halfW]) for (const y of [-halfH, halfH]) {
+    const v = new THREE.Vector3(x, y, 0).applyMatrix4(quad.matrixWorld).project(camera);
+    points.push({x:(v.x+1)*innerWidth/2, y:(1-v.y)*innerHeight/2});
+  }
+  return { left:Math.min(...points.map(p=>p.x)), right:Math.max(...points.map(p=>p.x)),
+    top:Math.min(...points.map(p=>p.y)), bottom:Math.max(...points.map(p=>p.y)) };
+}
+let lastBubbleLayout = 0;
+function tickBubbleLayout() {
+  const now = performance.now();
+  const elapsed = lastBubbleLayout ? now - lastBubbleLayout : 0;
+  lastBubbleLayout = now;
+  const result = document.getElementById('touch-result');
+  const signal = document.getElementById('touch-signal');
+  // Keep the reading time when a crowded viewport temporarily defers a notice.
+  if (resultUntil && result.dataset.deferred === 'true') resultUntil += elapsed;
+  if (speechUntil && phoneSpeech.dataset.deferred === 'true') speechUntil += elapsed;
+  tickTouchResult();
+  tickTouchSignal();
+  tickDesktopPhone();
+  const overlays = [result, phoneSpeech, signal].filter(el=>el && !el.hidden);
+  if (!overlays.length) return;
+  const bounds = renderedCatBounds();
+  const blockers = [...document.querySelectorAll(
+    '#desktop-nest,#nest-front,#desktop-nest-preview,#pair-phone,#desktop-pair-controls > *,#cat-signal-menu'
+  )].filter(el=>!el.hidden && el.offsetWidth && el.offsetHeight).map(el=>el.getBoundingClientRect());
+  const positions = placeBubbles({width:innerWidth,height:innerHeight}, bounds, blockers,
+    overlays.map(el=>({width:el.offsetWidth,height:el.offsetHeight})));
+  overlays.forEach((el,i)=>{
+    const box = positions[i];
+    el.dataset.deferred = String(!box);
+    if (!box) return;
+    el.style.left = box.left + 'px';
+    el.style.top = box.top + 'px';
+    if (el === phoneSpeech) {
+      // Tail only points down when the bubble really sits above the cat.
+      el.dataset.tail = box.bottom <= bounds.top && box.left < bounds.right && box.right > bounds.left ? 'down' : 'none';
+      el.style.setProperty('--tail-x', Math.max(12, Math.min(el.offsetWidth - 12,
+        (bounds.left+bounds.right)/2 - box.left)) + 'px');
+    }
+  });
 }
 function handleCommand({ cmd, value } = {}) {
   switch (cmd) {
@@ -546,9 +582,7 @@ function frame() {
       incomingReceipts.clear();
     }
   }
-  tickTouchResult();
-  tickTouchSignal();
-  tickDesktopPhone();
+  tickBubbleLayout();
   requestAnimationFrame(frame);
 }
 

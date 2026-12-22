@@ -21,6 +21,7 @@ body {
 
 #touch-result {
   position: fixed;
+  width: max-content;
   z-index: 2;
   box-sizing: border-box;
   max-width: min(200px, calc(100vw - 16px));
@@ -68,8 +69,8 @@ body {
 }
 
 @keyframes signal-appear {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -145,8 +146,9 @@ body {
 #pair-phone:disabled { cursor: progress; opacity: .7; }
 #pair-phone[hidden], #pair-phone-speech[hidden] { display: none; }
 #pair-phone-speech {
+  width: max-content;
   box-sizing: border-box;
-  max-width: calc(100vw - 16px);
+  max-width: min(220px, calc(100vw - 16px));
   padding: 7px 12px;
   border: 1px solid #c88880;
   border-radius: 12px;
@@ -157,7 +159,7 @@ body {
   overflow-wrap: anywhere;
   pointer-events: none;
 }
-#pair-phone-speech::after {
+#pair-phone-speech[data-tail="down"]::after {
   content: "";
   position: absolute;
   bottom: -4px;
@@ -199,3 +201,7 @@ body {
 }
 #cat-signal-menu button:hover { background: #f4ddd5; }
 #cat-signal-menu button:focus-visible { outline: 2px solid #996580; outline-offset: -2px; }
+
+/* Geometry is resolved together every frame; deferred notices keep their reading time. */
+#touch-result[data-deferred="true"], #pair-phone-speech[data-deferred="true"],
+#touch-signal[data-deferred="true"] { visibility: hidden; }
