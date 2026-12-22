@@ -340,6 +340,28 @@ try {
   await until(async()=>(await online(a))&&(await online(b)),'Both real clients online');
   await Promise.all([usage(a,0),usage(b,0)]);
   await until(()=>pa.eval("document.getElementById('pair-phone').hidden"),'Phone remained visible after pairing');
+  // Genuine concurrent feedback: pairing success is still being displayed
+  // when B clicks the newly available free trial button.
+  await waitText(pb,'pair-phone-speech','找到 TA 啦');
+  assert.ok(await pb.eval("!document.getElementById('pair-phone-speech').hidden"));
+  await clickPairControl(pb,'test');
+  await waitText(pb,'touch-result','试着贴贴，成功啦');
+  await assertBubbleAvoidance(pb,['pair-phone-speech','touch-result']);
+  const earlyFrame=await until(()=>receive(pa),'A rendered B free trial immediately after pairing');
+  await Promise.all([usage(a,0),usage(b,0)]);
+  const trialClip=await pb.eval(`(() => {
+    const r=['pair-phone-speech','touch-result'].map(id=>document.getElementById(id).getBoundingClientRect());
+    const p=__pet.cat.root.position.clone().set(__pet.cat.root.position.x,__pet.cat.root.position.y+.6,0).project(__pet.camera);
+    const cx=(p.x+1)*innerWidth/2,cy=(1-p.y)*innerHeight/2;
+    const x=Math.max(0,Math.floor(Math.min(cx-100,...r.map(v=>v.left))-12));
+    const y=Math.max(0,Math.floor(Math.min(cy-100,...r.map(v=>v.top))-12));
+    const right=Math.min(innerWidth,Math.ceil(Math.max(cx+100,...r.map(v=>v.right))+12));
+    const bottom=Math.min(innerHeight,Math.ceil(Math.max(cy+100,...r.map(v=>v.bottom))+12));
+    return {x,y,width:right-x,height:bottom-y,scale:1};
+  })()`);
+  const trialShot=await pb.call('Page.captureScreenshot',{format:'png',clip:trialClip});
+  writeFileSync('aria-genuine-concurrent-bubbles.png',Buffer.from(trialShot.data,'base64'));
+
 
   // Call the same async Settings action as the button and await its native IPC.
   // Visibility is session-only and deliberately absent from getSettings().
@@ -355,8 +377,8 @@ try {
   await b.eval("set('visible',true)");
   await sleep(1100);
   // The first visible free test must still be available after the failed attempt.
-  const trials=[];
-  for(const [from,fromPet,to,direction] of [[a,pa,pb,'A → B'],[b,pb,pa,'B → A']]){
+  const trials=[{direction:'B → A',frame:earlyFrame,used:0,genuineConcurrentBubbles:true}];
+  for(const [from,fromPet,to,direction] of [[a,pa,pb,'A → B']]){
     await clickPairControl(fromPet,'test');
     await waitText(fromPet,'touch-result','试着贴贴，成功啦');
     await waitText(from,'testCuddleStatus','测试成功，TA 已收到');

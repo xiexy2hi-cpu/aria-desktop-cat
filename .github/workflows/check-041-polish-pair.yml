@@ -95,5 +95,6 @@ jobs:
           path: |
             aria-pair-e2e-results.json
             aria-phone-invite-ui.png
+            aria-genuine-concurrent-bubbles.png
           if-no-files-found: error
           retention-days: 7
