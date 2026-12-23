@@ -85,13 +85,12 @@ test('common settings appear before collapsed advanced sections, with accessible
   for (const id of ['resetNest','hideWhenFullscreen','tonight','autoUpdate','checkUpdate','installUpdate']) {
     assert.ok(html.indexOf('id="'+id+'"') > more);
   }
-  assert.match(html, /<details id="relayAdvanced" hidden>/);
   assert.match(html, /<details id="signalPanel">/);
   assert.match(html, /<details id="moreSettings" class="card">/);
   assert.match(html, /id="createInvite">复制邀请码/);
   assert.ok(html.indexOf('id="relayUrl"') > html.indexOf('id="networkAdvanced"'));
   assert.ok(html.indexOf('id="networkAdvanced"') > more);
-  assert.ok(html.indexOf('id="licenseCode"') > more);
+  assert.ok(html.indexOf('id="licenseCode"') < more);
   for (const id of ['syncRow','testCuddle','signalPanel','unlinkCuddle','pairManagement']) assert.ok(html.indexOf('id="'+id+'"') > more);
   assert.match(html, /id="chooseInvite"[^>]*>我要邀请<\/button>/);
   assert.match(html, /id="chooseJoin"[^>]*>接受邀请<\/button>/);
@@ -167,25 +166,36 @@ test('manual full invitation is hidden unless clipboard failure belongs to the c
   }
 });
 
-test('public free code copies without redemption; explicit use alone redeems',async()=>{
+test('trial redemption is manual only; never exposes, preloads, or copies the valid code',async()=>{
   const source=readFileSync(join(root,'cloudflare','worker.mjs'),'utf8');
   const code=source.match(/PUBLIC_UNLOCK_CODE = '([^']+)'/)[1];
-  assert.ok(html.includes('id="freeCodeValue">'+code+'</code>'));
-  const start=html.indexOf("  $('#copyFreeCode').addEventListener");
-  const end=html.indexOf("  // 托盘里的改动同步过来",start);
+  assert.ok(!html.includes(code),'Server trial code must never be embedded in the renderer');
+  assert.doesNotMatch(html,/id="(?:freeCodeValue|copyFreeCode|useFreeCode)"/);
+  const input=html.match(/<input id="licenseCode"[^>]+>/)[0];
+  assert.doesNotMatch(input,/\bvalue=/);
+  assert.match(input,/autocomplete="off"/);
+  assert.equal((html.match(/id="licenseCode"/g)||[]).length,1);
+  const start=html.indexOf('  async function redeemEnteredCode()');
+  const end=html.indexOf('  // 托盘里的改动同步过来',start);
   for(const paired of [false,true]){
-    const button=()=>({addEventListener(_,fn){this.click=fn}});
-    const nodes={'#freeCodeValue':{textContent:code},'#copyFreeCode':button(),'#useFreeCode':button(),
-      '#redeemCode':button(),'#licenseStatus':{},'#freeCodeFeedback':{},'#licenseCode':{value:''}};
-    const copied=[],redeemed=[];
+    const button=()=>({addEventListener(type,fn){this[type]=fn}});
+    const entry={...button(),value:'',focus(){}};
+    const nodes={'#redeemCode':button(),'#freeCodeFeedback':{},'#licenseCode':entry};
+    const redeemed=[];
     const state={relay:{pairState:paired?'paired':'unpaired'}};
     vm.runInNewContext(html.slice(start,end),{$:id=>nodes[id],state,redeemBusy:false,render(){},
-      window:{pet:{copyText:async(v)=>copied.push(v),redeemCuddleCode:async(v)=>{redeemed.push(v);return {pairState:'paired',unlocked:true};}}}});
-    await nodes['#copyFreeCode'].click();
-    assert.deepEqual(copied,[code]);
+      window:{pet:{redeemCuddleCode:async(v)=>{redeemed.push(v);if(v!==code)throw Error('无效试用码');return {pairState:'paired',unlocked:true};}}}});
+    await nodes['#redeemCode'].click();
     assert.deepEqual(redeemed,[]);
-    assert.equal(nodes['#freeCodeFeedback'].textContent,'已复制');
-    await nodes['#useFreeCode'].click();
-    assert.deepEqual(redeemed,paired?[code]:[]);
+    assert.equal(nodes['#freeCodeFeedback'].textContent,'请输入试用码');
+    entry.value='bad-code';
+    await nodes['#redeemCode'].click();
+    assert.deepEqual(redeemed,paired?['bad-code']:[]);
+    assert.equal(entry.value,'bad-code');
+    assert.match(nodes['#freeCodeFeedback'].textContent,paired?/无效/:/完成配对/);
+    entry.value=' '+code+' ';
+    await nodes['#redeemCode'].click();
+    assert.equal(entry.value,paired?'':' '+code+' ');
+    assert.deepEqual(redeemed,paired?['bad-code',code]:[]);
   }
 });

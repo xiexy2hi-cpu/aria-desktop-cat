@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {strict as assert} from 'node:assert';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {writeFileSync} from 'node:fs';
@@ -433,10 +434,14 @@ try {
   const [a,b,pa,pb]=await Promise.all([connect(9251,'settings'),connect(9252,'settings'),connect(9251,'index'),connect(9252,'index')]);
   await Promise.all([a,b].map(c=>until(()=>c.eval("Boolean(state?.version)"),'Settings booted')));
   await verifyCompactSettings(b, until);
-  await until(()=>b.eval("!document.getElementById('publicFreeCode').hidden && document.getElementById('freeCodeValue').textContent.trim()==='tietieguaibao'"),'Public free unlock code missing before pairing');
-  await click(b,'copyFreeCode');
-  await waitText(b,'freeCodeFeedback','已复制');
-  assert.equal(isolatedWindowsClipboard(),'tietieguaibao','Public unlock code was not copied');
+  await until(()=>b.eval("!document.getElementById('publicFreeCode').hidden && document.getElementById('licenseCode').value==='' && !document.getElementById('licenseCode').hasAttribute('value') && !document.getElementById('copyFreeCode')"),'Trial code must be a blank manual entry');
+  await click(b,'redeemCode');
+  await waitText(b,'freeCodeFeedback','请输入试用码');
+  await b.eval("document.getElementById('licenseCode').value='qa-not-a-code'");
+  await click(b,'redeemCode');
+  await waitText(b,'freeCodeFeedback','先和 TA 完成配对');
+  await b.eval("document.getElementById('licenseCode').value=''; document.getElementById('freeCodeFeedback').textContent=''");
+
 
   await verifyPackagedFeedback(b, until);
   console.log('Packaged Settings feedback submit, receipt retry and authorized read passed');
@@ -746,7 +751,17 @@ try {
   await verifyRestingInNest(pa);
   await moveNestOccupant(pa,false);
   await usage(a,4); // dragging doesn't send to the other device
-  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,nestRestLeaveReenter:true,offline:{used:4,feedback:'TA 的小猫不在线，这次没扣次数。'},productionChanged:false};
+  await a.eval("document.getElementById('licenseCode').value='qa-not-a-code'");
+  await click(a,'redeemCode');
+  await until(()=>a.eval("document.getElementById('freeCodeFeedback').textContent.includes('验证码无效') && !redeemBusy"),'Invalid code should be rejected by actual Worker');
+  assert.equal(await value(a,'licenseCode'),'qa-not-a-code');
+  await usage(a,4);
+  const validCode = readFileSync('cloudflare/worker.mjs','utf8').match(/PUBLIC_UNLOCK_CODE = '([^']+)'/)[1];
+  await a.eval(`document.getElementById('licenseCode').value=${JSON.stringify(validCode)}`);
+  await click(a,'redeemCode');
+  await until(()=>a.eval("state.relay.unlocked===true && document.getElementById('licenseCode').value==='' && document.getElementById('publicFreeCode').hidden"),'Valid manually entered code did not unlock');
+  console.log('Blank input, unpaired guard, invalid-code rejection and manual valid redemption verified');
+  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,nestRestLeaveReenter:true,offline:{used:4,feedback:'TA 的小猫不在线，这次没扣次数。'},manualCodeRedemption:true,productionChanged:false};
   writeFileSync('aria-pair-e2e-results.json',JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));
 }finally{for(const c of conns)c.close()}

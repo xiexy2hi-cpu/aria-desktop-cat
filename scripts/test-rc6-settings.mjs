@@ -6,21 +6,21 @@ export async function verifyCompactSettings(c, until) {
   const read = () => c.eval(`(() => {
     const el=id=>document.getElementById(id);
     const visible=e=>!!(e && !e.closest('[hidden],details:not([open])') && e.getClientRects().length && getComputedStyle(e).visibility!=='hidden' && getComputedStyle(e).display!=='none');
-    const more=el('moreSettings'), relay=el('relayAdvanced');
+    const more=el('moreSettings');
     return { version:state.version, autoStart:el('openAtLogin').checked,
       common:['openAtLogin','mute','show','hide'].every(id=>visible(el(id).closest('label')||el(id))),
       size:visible(document.querySelector('[data-scale]')), pair:visible(el('pairActions')),
       twoTabs:el('chooseInvite').textContent==='我要邀请'&&el('chooseJoin').textContent==='接受邀请',
       inviteOnly:[...el('invitePanel').querySelectorAll('button,input,textarea')].filter(visible).map(x=>x.id).join()==='createInvite',
-      publicCode:visible(el('publicFreeCode'))&&!visible(el('useFreeCode')),
-      moreClosed:!!more&&!more.open, relayClosed:!!relay&&!relay.open&&relay.hidden,
+      publicCode:visible(el('publicFreeCode'))&&visible(el('licenseCode'))&&visible(el('redeemCode'))&&el('licenseCode').value===''&&!el('licenseCode').hasAttribute('value')&&!el('copyFreeCode'),
+      moreClosed:!!more&&!more.open,
       advancedHidden:!visible(el('relayUrl'))&&!visible(el('resetNest'))&&!visible(el('manualInvite')),
       hasNoHorizontalScroll:document.documentElement.scrollWidth<=innerWidth+1 };
   })()`);
   let latest;
   const initial = await until(async()=>{
     const s=latest=await read();return s.version && s.common && s.size && s.pair && s.moreClosed &&
-      s.relayClosed && s.twoTabs && s.inviteOnly && s.publicCode && s.advancedHidden && s.hasNoHorizontalScroll && s;
+      s.twoTabs && s.inviteOnly && s.publicCode && s.advancedHidden && s.hasNoHorizontalScroll && s;
   },'Initial settings are not compact and readable').catch(error=>{throw Error(error.message+' | '+JSON.stringify(latest))});
   assert.equal(initial.autoStart,true,'New isolated profile did not default to auto-start');
 

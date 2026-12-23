@@ -91,7 +91,7 @@
   [hidden] { display: none !important; }
   #testCuddleStatus:not(:empty), #signalStatus:not(:empty) { margin: 5px 0 0; }
   #unlinkActions { margin-top: 6px; text-align: right; }
-  #signalPanel, #relayAdvanced { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 7px; }
+  #signalPanel { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 7px; }
   #signalPanel .relay-actions { margin-top: 7px; }
   .license-status { margin-top: 6px; color: var(--dim); font-size: 14px; overflow-wrap: anywhere; }
   details > summary { cursor: pointer; color: var(--dim); font-size: 14px; font-weight: 600; padding: 7px 0; }
@@ -100,13 +100,13 @@
   #moreSettings { padding: 8px 13px; }
   #updateBadge { font-weight: 500; color: var(--accent); }
   #pairAllowance { color: var(--accent); font-size: 14px; font-weight: 600; margin: 5px 0 9px; }
-  #publicFreeCode { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px 11px; margin:12px 0 0; background:#fbf6ee; border:1px solid var(--line); border-radius:10px; }
+  #publicFreeCode { display:flex; flex-direction:column; gap:7px; padding:10px 11px; margin:12px 0 0; background:#fbf6ee; border:1px solid var(--line); border-radius:10px; }
   #publicFreeCode .label { font-size:14px; font-weight:600; }
-  #freeCodeValue { font: 15px/1.5 "Segoe UI", sans-serif; color:var(--accent); user-select:text; overflow-wrap:anywhere; }
   #freeCodeFeedback:empty { display:none; }
   #freeCodeFeedback { font-size:14px; }
   #pairManagement { border-top: 1px solid var(--line); }
-  #publicFreeCode .right { gap:5px; }
+  #publicFreeCode .license-line { flex-wrap:nowrap; }
+  #publicFreeCode .license-line input { width:0; }
   #networkAdvanced { border-top: 1px solid var(--line); }
   #networkAdvanced .relay-form { padding-top: 0; }
   #signalPanel .relay-actions button { flex: 1; }
@@ -188,12 +188,12 @@
       </section>
       <div id="pairAllowance" aria-live="polite"></div>
       <div id="publicFreeCode">
-        <div><div class="label">免费试用码</div><code id="freeCodeValue">tietieguaibao</code>
-          <div class="hint" id="freeCodeFeedback" aria-live="polite"></div></div>
-        <div class="right">
-          <button type="button" class="btn" id="copyFreeCode">复制</button>
-          <button type="button" class="btn accent" id="useFreeCode" hidden>使用</button>
+        <label class="label" for="licenseCode">免费试用码</label>
+        <div class="license-line">
+          <input id="licenseCode" type="text" autocomplete="off" spellcheck="false" aria-label="免费试用码" placeholder="输入试用码" />
+          <button type="button" class="btn accent" id="redeemCode">兑换</button>
         </div>
+        <div class="hint" id="freeCodeFeedback" aria-live="polite"></div>
       </div>
     </div>
   </section>
@@ -242,14 +242,6 @@
           <div class="hint" id="signalStatus" role="status"></div>
         </details>
       </div>
-      <details id="relayAdvanced" hidden>
-        <summary>使用其他解锁码</summary>
-        <div class="license-line">
-          <input id="licenseCode" type="text" autocomplete="off" spellcheck="false" aria-label="其他解锁码" placeholder="输入解锁码" />
-          <button class="btn accent" id="redeemCode">兑换</button>
-        </div>
-        <div class="license-status" id="licenseStatus" aria-live="polite"></div>
-      </details>
       <div id="unlinkActions"><button class="btn quiet" id="unlinkCuddle">解除配对</button></div>
     </details>
     <details id="networkAdvanced">
@@ -405,21 +397,15 @@
     const isUnlocked = quotaKnown && relay.unlocked === true;
     let allowance = '';
     $('#publicFreeCode').hidden = isUnlocked;
-    $('#useFreeCode').hidden = !fullyPaired || isUnlocked;
-    $('#useFreeCode').disabled = redeemBusy;
-    $('#licenseCode').disabled = !fullyPaired || isUnlocked || redeemBusy;
-    $('#redeemCode').disabled = !fullyPaired || isUnlocked || redeemBusy;
-    $('#relayAdvanced').hidden = !fullyPaired || isUnlocked;
-    if ($('#relayAdvanced').hidden) $('#relayAdvanced').open = false;
-    if (!fullyPaired) {
-      $('#licenseStatus').textContent = '';
-    } else if (!quotaKnown) {
+    $('#licenseCode').disabled = isUnlocked || redeemBusy;
+    $('#redeemCode').disabled = isUnlocked || redeemBusy;
+    if (fullyPaired && !quotaKnown) {
       allowance = '剩余次数待联网确认';
     } else if (isUnlocked) {
       allowance = '已永久解锁';
-      $('#licenseStatus').textContent = '';
+      $('#licenseCode').value = '';
       $('#freeCodeFeedback').textContent = '';
-    } else {
+    } else if (fullyPaired) {
       const remaining = relay.trialRemaining;
       allowance = remaining > 0 ? `还可贴贴 ${remaining} 次（共享）` : '免费次数已用完';
     }
@@ -597,6 +583,7 @@
       $('#inviteOut').value = '';
       $('#inviteIn').value = '';
       $('#freeCodeFeedback').textContent = '';
+      $('#licenseCode').value = '';
       pairOption = 'invite';
     } catch (error) {
       pairingError = error.message || '解除配对失败；请联网后重试。';
@@ -605,23 +592,27 @@
       render();
     }
   });
-  $('#copyFreeCode').addEventListener('click', async () => {
-    const code = $('#freeCodeValue').textContent.trim();
-    try {
-      await window.pet.copyText(code);
-      $('#freeCodeFeedback').textContent = '已复制';
-    } catch {
-      $('#freeCodeFeedback').textContent = '复制失败，可手动复制';
+  async function redeemEnteredCode() {
+    if (redeemBusy) return;
+    const input = $('#licenseCode');
+    const statusEl = $('#freeCodeFeedback');
+    const code = input.value.trim();
+    if (!code) {
+      statusEl.textContent = '请输入试用码';
+      input.focus();
+      return;
     }
-  });
-  async function redeem(code, statusEl) {
-    if (redeemBusy || state.relay?.pairState !== 'paired' || !code.trim()) return;
+    if (state.relay?.pairState !== 'paired') {
+      statusEl.textContent = '先和 TA 完成配对，再来兑换吧。';
+      return;
+    }
+    if (state.relay?.unlocked === true) return;
     redeemBusy = true;
     statusEl.textContent = '正在解锁…';
     render();
     try {
-      state.relay = await window.pet.redeemCuddleCode(code.trim());
-      $('#licenseCode').value = '';
+      state.relay = await window.pet.redeemCuddleCode(code);
+      input.value = '';
       statusEl.textContent = '';
     } catch (error) {
       statusEl.textContent = error.message || '解锁失败，请稍后重试。';
@@ -630,8 +621,13 @@
       render();
     }
   }
-  $('#useFreeCode').addEventListener('click', () => redeem($('#freeCodeValue').textContent, $('#freeCodeFeedback')));
-  $('#redeemCode').addEventListener('click', () => redeem($('#licenseCode').value, $('#licenseStatus')));
+  $('#redeemCode').addEventListener('click', redeemEnteredCode);
+  $('#licenseCode').addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      redeemEnteredCode();
+    }
+  });
 
   // 托盘里的改动同步过来
   window.pet.onCommand((payload) => {

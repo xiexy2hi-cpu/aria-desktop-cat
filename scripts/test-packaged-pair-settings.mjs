@@ -28,7 +28,7 @@ try {
     s.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{returnByValue:true,expression:`(() => {
       const q = id=>document.getElementById(id);
       const visible = id=>q(id).getBoundingClientRect().height>0 && !q(id).closest('[hidden],details:not([open])');
-      const baseline=visible('invitePanel')&&!visible('joinPanel')&&q('chooseInvite').textContent==='我要邀请'&&q('chooseJoin').textContent==='接受邀请'&&visible('publicFreeCode')&&!visible('useFreeCode')&&!visible('manualInvite');
+      const baseline=visible('invitePanel')&&!visible('joinPanel')&&q('chooseInvite').textContent==='我要邀请'&&q('chooseJoin').textContent==='接受邀请'&&visible('publicFreeCode')&&visible('licenseCode')&&visible('redeemCode')&&q('licenseCode').value===''&&!visible('manualInvite');
       q('chooseJoin').click();
       const join=visible('joinPanel')&&!visible('invitePanel')&&document.activeElement===q('inviteIn');
       q('chooseInvite').click();
@@ -39,11 +39,9 @@ try {
       render();
       const paired=visible('pairRoster')&&!visible('pairActions')&&!q('testCuddle').disabled
         && q('pairAllowance').textContent.includes('还可贴贴 8 次')
-        && !visible('relayUrl') && visible('useFreeCode') && !visible('testCuddle') && !visible('unlinkCuddle') && !visible('syncCuddles');
+        && !visible('relayUrl') && visible('redeemCode') && !visible('testCuddle') && !visible('unlinkCuddle') && !visible('syncCuddles');
       q('moreSettings').open=true; q('pairManagement').open=true;
-      q('relayAdvanced').open=true;
       const unlock=visible('licenseCode')&&!visible('relayUrl')&&visible('testCuddle');
-      q('relayAdvanced').open=false;
       state.relay={...state.relay,peerOnline:false}; render();
       const offline=q('testCuddle').disabled;
       return {baseline,join,invite,paired,unlock,offline};
