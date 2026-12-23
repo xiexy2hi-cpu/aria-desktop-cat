@@ -106,6 +106,18 @@ try {
     }
     return true;
   })()`);
+  // First click must still work after a long stationary hover: the old
+  // four-second interval forced the native pet window back into pass-through.
+  await mouse('mouseMoved', x, y, false);
+  await until(()=>evaluate('__pet.interactive'), 'Cat did not become interactive on hover');
+  await wait(4600);
+  assert.equal(await evaluate('__pet.interactive'),true,'Stationary hover lost interactivity');
+  await mouse('mousePressed', x, y, true);
+  await mouse('mouseReleased', x, y, false);
+  await until(()=>evaluate("__pet.brain.state==='pet'"),'First stationary-hover click did not pet the cat');
+  await evaluate("__pet.brain.x=0; __pet.brain.y=0; __pet.brain.setState('sit',120)");
+  await mouse('mouseMoved', Math.max(8,x-200), Math.max(8,y-150), false);
+  await until(()=>evaluate('!__pet.interactive'),'Transparent desktop outside the cat intercepted the mouse');
   await mouse('mouseMoved', x, y, false);
   await mouse('mousePressed', x, y, true);
   await until(async () => { const s=await inspect(); return s.state==='drag' && s.sprite==='drag_1'; }, 'Mouse down did not render lifted pose');
@@ -162,7 +174,26 @@ try {
     const placed = await savedNest();
     return placed?.edge === 'left' && placed;
   }, 'Valid edge drop was not saved');
-  console.log(JSON.stringify({right,left,fall,landed,nest},null,2));
+  // While unpaired, the settings entry should be reachable from the cat
+  // with a single context-menu gesture and a direct button, not via the tray.
+  const center=await evaluate(`(() => {
+    const {cat,camera}=__pet;
+    const p=cat.root.getWorldPosition(cat.root.position.clone());p.y+=.62;p.project(camera);
+    return {x:Math.round((p.x*.5+.5)*innerWidth),y:Math.round((.5-p.y*.5)*innerHeight)};
+  })()`);
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',...center,button:'none',buttons:0,clickCount:0});
+  await call('Input.dispatchMouseEvent',{type:'mousePressed',...center,button:'right',buttons:2,clickCount:1});
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',...center,button:'right',buttons:0,clickCount:1});
+  const settingsButton=await until(()=>evaluate(`(() => {
+    const m=document.getElementById('cat-signal-menu'), b=m?.querySelector('[data-settings]');
+    if(m?.hidden || !b || !b.getClientRects().length)return false;
+    const r=b.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};
+  })()`),'Right-click settings unavailable on unpaired cat');
+  await mouse('mouseMoved',settingsButton.x,settingsButton.y,false);
+  await mouse('mousePressed',settingsButton.x,settingsButton.y,true);
+  await mouse('mouseReleased',settingsButton.x,settingsButton.y,false);
+  await until(async()=>{const p=await(await fetch('http://127.0.0.1:'+port+'/json')).json();return p.some(v=>v.type==='page'&&v.url.endsWith('/renderer/settings.html'));},'One settings click did not open the settings window');
+  console.log(JSON.stringify({right,left,fall,landed,nest,stationaryHoverFirstClick:true,unpairedSettingsOpened:true},null,2));
 } finally {
   ws.close();
 }

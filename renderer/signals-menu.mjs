@@ -17,11 +17,11 @@ export function placeSignalMenu(width, height, viewport, cat) {
   };
 }
 
-export function makeSignalMenu(document, onChoose) {
+export function makeSignalMenu(document, onChoose, onSettings = () => {}) {
   const panel = document.createElement('div');
   panel.id = 'cat-signal-menu';
   panel.setAttribute('role', 'group');
-  panel.setAttribute('aria-label', '贴贴暗号');
+  panel.setAttribute('aria-label', 'Aria 快捷操作');
   panel.hidden = true;
   let hitZone = null;
   function close() {
@@ -29,6 +29,7 @@ export function makeSignalMenu(document, onChoose) {
     hitZone = null;
   }
 
+  const signalButtons = [];
   for (const [id, signal] of signalLabels) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -38,16 +39,33 @@ export function makeSignalMenu(document, onChoose) {
     icon.textContent = signal.icon;
     button.append(icon, signal.tag);
     panel.append(button);
+    signalButtons.push(button);
     button.addEventListener('click', () => {
-      if (panel.hidden) return;
+      if (panel.hidden || button.hidden) return;
       close();
       onChoose(id);
     });
   }
 
+  const settings = document.createElement('button');
+  settings.type = 'button';
+  settings.dataset.settings = 'true';
+  settings.setAttribute('aria-label', '设置');
+  const gear = document.createElement('span');
+  gear.setAttribute('aria-hidden', 'true');
+  gear.textContent = '⚙';
+  settings.append(gear, '设置');
+  settings.addEventListener('click', () => {
+    if (panel.hidden) return;
+    close();
+    onSettings();
+  });
+  panel.append(settings);
+
   document.body.append(panel);
   return {
-    open(viewport, cat) {
+    open(viewport, cat, { paired = true } = {}) {
+      for (const b of signalButtons) b.hidden = !paired;
       panel.hidden = false;
       const width = panel.offsetWidth, height = panel.offsetHeight;
       const { x, y } = placeSignalMenu(width, height, viewport, cat);

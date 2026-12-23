@@ -19,64 +19,90 @@ body {
 }
 
 
-#touch-result {
+/* Warm ceramic / cream paper speech, kept light and readable on any wallpaper. */
+#touch-result, #pair-phone-speech {
+  --bubble-edge: #d9bea8;
+  --bubble-base: #fdf2e6;
+  --bubble-light: #fffdf9;
   position: fixed;
-  width: max-content;
   z-index: 2;
+  width: max-content;
   box-sizing: border-box;
-  max-width: min(200px, calc(100vw - 16px));
-  padding: 5px 9px;
-  border: 1px solid #d9b3a3;
-  border-radius: 11px;
-  background: #fff4e9;
-  color: #694d43;
-  box-shadow: 0 2px 6px rgba(67, 46, 36, .15);
-  font: 12px/1.45 "Microsoft YaHei", sans-serif;
+  max-width: min(228px, calc(100vw - 16px));
+  padding: 8px 13px;
+  border: 1px solid var(--bubble-edge);
+  border-radius: 17px;
+  background: linear-gradient(155deg, var(--bubble-light), var(--bubble-base));
+  color: #63483c;
+  box-shadow: inset 0 1px 0 #fff9, 0 2px 5px #55403426, 0 1px 1px #55403412;
+  font: 500 13px/1.55 "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   overflow-wrap: anywhere;
   text-align: center;
   pointer-events: none;
+  animation: speech-appear .18s ease-out both;
 }
+#touch-result[hidden], #pair-phone-speech[hidden] { display: none; }
 #touch-result[data-kind="received"] {
-  border-color: #b8c7ad;
-  background: #f1f7e9;
-  color: #3f5d40;
+  --bubble-edge: #e0bfb3;
+  --bubble-base: #fbeadf;
+  --bubble-light: #fffaf6;
+  color: #76483d;
+}
+#touch-result[data-kind="local-offline"], #touch-result[data-kind="peer-offline"],
+#touch-result[data-kind="not-rendered"], #touch-result[data-kind="unconfirmed"],
+#touch-result[data-kind="peer-upgrade"], #touch-result[data-kind="limit"] {
+  --bubble-edge: #dac2a0;
+  --bubble-base: #faecd7;
+  color: #694d34;
+}
+#touch-result[data-tail="down"]::after, #pair-phone-speech[data-tail="down"]::after {
+  content: "";
+  position: absolute;
+  bottom: -4px;
+  left: var(--tail-x, 50%);
+  width: 7px;
+  height: 7px;
+  background: var(--bubble-base);
+  border-right: 1px solid var(--bubble-edge);
+  border-bottom: 1px solid var(--bubble-edge);
+  border-radius: 0 0 3px 0;
+  transform: translateX(-50%) rotate(45deg);
 }
 
 #touch-signal {
   position: fixed;
   z-index: 1;
   pointer-events: none;
-  white-space: nowrap;
-  padding: 4px 10px;
-  border-radius: 12px;
-  border: 1px solid #ff9fbc;
-  color: #7a284d;
-  background: #fff0f7;
-  font: 600 14px/1.35 "Microsoft YaHei", sans-serif;
-  animation: signal-appear .25s ease-out both;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  width: max-content;
+  overflow-wrap: anywhere;
+  padding: 5px 11px;
+  border-radius: 99px;
+  border: 1px solid #e0b7b7;
+  color: #864c60;
+  background: linear-gradient(155deg, #fffcfa, #fae5e7);
+  box-shadow: inset 0 1px 0 #fff9, 0 2px 4px #5540341f;
+  font: 600 13px/1.4 "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  animation: speech-appear .18s ease-out both;
 }
-
 #touch-signal[data-signal="cheer"] {
-  color: #694012;
-  background: #fff2c7;
-  border-color: #ecc66b;
+  color: #785022;
+  background: linear-gradient(155deg, #fffdf4, #f7e4b9);
+  border-color: #ddc38e;
 }
-
 #touch-signal[data-signal="goodnight"] {
-  color: #e9e9ff;
-  background: #34375f;
-  border-color: #9da6dc;
+  color: #665778;
+  background: linear-gradient(155deg, #fbf8fe, #eae2f1);
+  border-color: #cfc1dd;
 }
-
-@keyframes signal-appear {
+@keyframes speech-appear {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-
 @media (prefers-reduced-motion: reduce) {
-  #touch-signal { animation: none; }
+  #touch-result, #pair-phone-speech, #touch-signal { animation: none; }
 }
-
 
 #desktop-nest, #desktop-nest-preview, #nest-front {
   position: fixed;
@@ -145,33 +171,6 @@ body {
 #pair-phone:focus-visible { outline: 2px solid #a76757; outline-offset: 2px; }
 #pair-phone:disabled { cursor: progress; opacity: .7; }
 #pair-phone[hidden], #pair-phone-speech[hidden] { display: none; }
-#pair-phone-speech {
-  width: max-content;
-  box-sizing: border-box;
-  max-width: min(220px, calc(100vw - 16px));
-  padding: 7px 12px;
-  border: 1px solid #c88880;
-  border-radius: 12px;
-  background: #fff7ee;
-  color: #683f41;
-  box-shadow: 0 2px 8px #552d2933;
-  font: 13px/1.4 "Microsoft YaHei", sans-serif;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-}
-#pair-phone-speech[data-tail="down"]::after {
-  content: "";
-  position: absolute;
-  bottom: -4px;
-  left: var(--tail-x, 50%);
-  transform: translateX(-50%) rotate(45deg);
-  width: 6px;
-  height: 6px;
-  background: inherit;
-  border-right: 1px solid #c88880;
-  border-bottom: 1px solid #c88880;
-}
-
 #cat-signal-menu {
   position: fixed;
   z-index: 4;
@@ -185,7 +184,7 @@ body {
   background: #fff5ed;
   box-shadow: 0 4px 14px #52342e33;
 }
-#cat-signal-menu[hidden] { display: none; }
+#cat-signal-menu[hidden], #cat-signal-menu button[hidden] { display: none; }
 #cat-signal-menu button {
   display: inline-flex;
   align-items: center;

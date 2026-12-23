@@ -37,7 +37,7 @@ const settings = {
   hideWhenFullscreen: true,
   mute: false,
   tonightAwake: false,
-  openAtLogin: false,
+  openAtLogin: true,
   autoUpdate: true,
   syncCuddles: true,
   cuddleRelayUrl: DEFAULT_CUDDLE_RELAY_URL,
@@ -49,6 +49,7 @@ let cuddlePeerOnline = false;
 let cuddleError = '';
 let cuddleRelayDisplayReceipts = false;
 let cuddleEntitlement = { used: 0, limit: 10, unlocked: false, remaining: 10 };
+let cuddleEntitlementKnown = false;
 let localInstallationId = null;
 
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
@@ -62,6 +63,8 @@ function loadSettings() {
   settings.nest = normalizeNest(settings.nest);
   settings.nestOccupied = settings.nestOccupied !== false;
   settings.hideWhenFullscreen = settings.hideWhenFullscreen !== false;
+  // Default on for profiles with no saved choice; keep explicit opt-outs.
+  settings.openAtLogin = settings.openAtLogin !== false;
   if (!settings.cuddleRelayUrl) settings.cuddleRelayUrl = DEFAULT_CUDDLE_RELAY_URL;
 }
 
@@ -150,6 +153,7 @@ function clearCuddleCredential() {
   cuddleError = '';
   cuddleStatus = 'unpaired';
   cuddleEntitlement = { used: 0, limit: 10, unlocked: false, remaining: 10 };
+  cuddleEntitlementKnown = false;
   if (win && !win.isDestroyed()) win.webContents.send('cuddle-relay-disconnect');
   publishCuddleState();
 }
@@ -167,6 +171,7 @@ function cuddleSnapshot() {
     status: cuddleStatus,
     peerOnline: cuddlePeerOnline,
     error: cuddleError,
+    entitlementKnown: cuddleEntitlementKnown,
     trialUsed: cuddleEntitlement.used,
     trialLimit: cuddleEntitlement.limit,
     trialRemaining: cuddleEntitlement.remaining,
@@ -187,6 +192,7 @@ function publishCuddleState() {
 
 function setCuddleStatus(status, { peerOnline = cuddlePeerOnline, error = '' } = {}) {
   cuddleStatus = status;
+  if (status !== 'connected') cuddleEntitlementKnown = false;
   cuddlePeerOnline = !!peerOnline;
   cuddleError = String(error || '');
   publishCuddleState();
@@ -196,8 +202,10 @@ function updateCuddleEntitlement(value = {}) {
   const used = Number(value.used);
   const limit = Number(value.limit);
   if (!Number.isSafeInteger(used) || used < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000) return;
+  if (!Number.isSafeInteger(value.used) || !Number.isSafeInteger(value.limit)) return;
   const unlocked = value.unlocked === true;
   const remaining = unlocked ? null : Number(value.remaining);
+  cuddleEntitlementKnown = true;
   cuddleEntitlement = {
     used: Math.min(used, limit),
     limit,
@@ -449,6 +457,7 @@ function createWindow() {
   });
 
   win.setAlwaysOnTop(true, 'screen-saver');
+  interactiveNow = false;
   win.setIgnoreMouseEvents(true, { forward: true });
   win.setMenu(null);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -653,14 +662,16 @@ function openSettings() {
 
   settingsWin = new BrowserWindow({
     width: 440,
-    height: 760,
-    resizable: false,
+    height: 680,
+    minWidth: 360,
+    minHeight: 440,
+    resizable: true,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
     title: 'Aria小猫咪 · 设置',
     icon: ARIA_ICON,
-    backgroundColor: '#151922',
+    backgroundColor: '#fbf5ed',
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -678,8 +689,8 @@ function openSettings() {
   });
 }
 
-ipcMain.on('interactive', (_e, on) => {
-  if (!win || win.isDestroyed()) return;
+ipcMain.on('interactive', (event, on) => {
+  if (!isDesktopPetSender(event)) return;
   const next = !!on;
   if (next === interactiveNow) return;
   interactiveNow = next;
@@ -689,6 +700,17 @@ ipcMain.on('interactive', (_e, on) => {
   } else {
     win.setIgnoreMouseEvents(true, { forward: true });
   }
+});
+
+ipcMain.on('desktop-open-settings', (event) => {
+  if (isDesktopPetSender(event)) openSettings();
+});
+
+ipcMain.handle('desktop-pointer', (event) => {
+  if (!isDesktopPetSender(event)) throw new Error('只能从桌面猫主窗口读取指针位置');
+  const p = screen.getCursorScreenPoint();
+  const bounds = win.getContentBounds();
+  return { x: p.x - bounds.x, y: p.y - bounds.y };
 });
 
 ipcMain.on('opacity', (_e, v) => {
@@ -721,6 +743,8 @@ ipcMain.handle('get-settings', (event) => {
     ...settings,
     packaged: app.isPackaged,
     version: app.getVersion(),
+    loginItemActive: loginItemEnabled(),
+    isolatedTrial: app.isPackaged && process.argv.includes(ISOLATED_TEST_FLAG),
     update: { ...update },
     relay: cuddleSnapshot(),
   };
@@ -1084,6 +1108,7 @@ ipcMain.handle('set-setting', (_e, key, value) => {
     packaged: app.isPackaged,
     version: app.getVersion(),
     loginItemActive: loginItemEnabled(),
+    isolatedTrial: app.isPackaged && process.argv.includes(ISOLATED_TEST_FLAG),
     update: { ...update },
     relay: cuddleSnapshot(),
   };

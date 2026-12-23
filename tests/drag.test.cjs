@@ -30,7 +30,7 @@ function setup({ edgeDrop = () => null, nestPreview = { move() {}, hide() {} }, 
     shadow: {position: vec(), scale: vec(), material: {}},
   });
   vm.runInContext(app.slice(app.indexOf('let grab = null;'), app.indexOf('let lastCuddleSentAt')) +
-    app.slice(app.indexOf('function moveGrab'), app.indexOf('setInterval(() => {', app.indexOf('function moveGrab'))), c);
+    app.slice(app.indexOf('function moveGrab'), app.indexOf('// ---------------- 与主进程通信', app.indexOf('function moveGrab'))), c);
   vm.runInContext(frames.slice(frames.indexOf('  function chooseFrame'), frames.indexOf('  return {\n    root,\n    shadow')), c);
   const fire = (kind, x, y, id = 1, buttons) => events.get(kind)({pointerId:id, button:0, buttons, clientX:x, clientY:y, target:{setPointerCapture(){}}});
   return {fire, brain, c, sounds, assigned, saved, render: () => { c.applyPose(1/60, 1); return frame; }, counts: () => ({sent,pet})};

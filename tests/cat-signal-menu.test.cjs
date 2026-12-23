@@ -14,24 +14,34 @@ test('three direct options retain their wire keys and send only after selection'
     contains(target) { return this === target || this.children.some(el => el?.contains?.(target)); }
   }
   const body = new Element();
-  const sends = [];
-  const menu = makeSignalMenu({body, createElement: () => new Element()}, id => sends.push(id));
+  const sends = []; let opens=0;
+  const menu = makeSignalMenu({body, createElement: () => new Element()}, id => sends.push(id), () => opens++);
   const panel = body.children[0];
   const open = () => menu.open({width: 400, height: 280}, {x:200, left:150, right:250,top:180,bottom:240});
   assert.equal(menu.isOpen(),false);
   panel.children[0].events.click();
   assert.deepEqual(sends,[]);
   open();
-  assert.deepEqual(panel.children.map(b=>[b.dataset.signalChoice,b.children[1]]),[['miss-you','贴贴'],['cheer','加油'],['goodnight','晚安']]);
+  assert.deepEqual(panel.children.slice(0,3).map(b=>[b.dataset.signalChoice,b.children[1]]),[['miss-you','贴贴'],['cheer','加油'],['goodnight','晚安']]);
   assert.equal(menu.inZone(200,175),true);
   assert.equal(menu.inZone(15,175),false);
   assert.equal(menu.contains(panel.children[0].children[0]),true);
   assert.deepEqual(sends,[]);
-  for (const button of panel.children) {
+  for (const button of panel.children.slice(0,3)) {
     open(); button.events.click(); button.events.click();
     assert.equal(menu.isOpen(),false);
   }
   assert.deepEqual(sends,['miss-you','cheer','goodnight']);
+  menu.open({width:400,height:280},{x:200,left:150,right:250,top:180,bottom:240},{paired:false});
+  assert.ok(panel.children.slice(0,3).every(b=>b.hidden));
+  panel.children[0].events.click();
+  assert.deepEqual(sends,['miss-you','cheer','goodnight']);
+  assert.equal(panel.children[3].dataset.settings,'true');
+  panel.children[3].events.click(); panel.children[3].events.click();
+  assert.equal(opens,1);
+  assert.equal(menu.isOpen(),false);
+  open();
+  assert.ok(panel.children.slice(0,3).every(b=>!b.hidden));
 });
 
 test('menu fits near the screen edge and flips below a cat at the top', async () => {

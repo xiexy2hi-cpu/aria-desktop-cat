@@ -2,6 +2,7 @@ import {strict as assert} from 'node:assert';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
+import {verifyCompactSettings} from './test-rc6-settings.mjs';
 
 const conns=[];
 async function until(fn,label,ms=12000){
@@ -80,11 +81,16 @@ async function catPoint(p) {
     return {x:Math.round((v.x*.5+.5)*innerWidth),y:Math.round((.5-v.y*.5)*innerHeight)};
   })()`);
 }
-async function pat(p) {
+async function pat(p, stationaryHover = false) {
   const {x,y}=await catPoint(p);
   await sleep(70);
   const mouse=(type,button,buttons)=>p.call('Input.dispatchMouseEvent',{type,button,buttons,x,y,clickCount:type==='mouseMoved'?0:1});
   await mouse('mouseMoved','none',0);
+  if (stationaryHover) {
+    await until(()=>p.eval('__pet.interactive'),'Paired cat did not receive hover');
+    await sleep(4600);
+    assert.equal(await p.eval('__pet.interactive'),true,'Paired cat lost stationary hover interactivity');
+  }
   await mouse('mousePressed','left',1);
   await mouse('mouseReleased','left',0);
 }
@@ -273,6 +279,7 @@ if (process.argv.includes('--verify-nest-restart')) {
 try {
   const [a,b,pa,pb]=await Promise.all([connect(9251,'settings'),connect(9252,'settings'),connect(9251,'index'),connect(9252,'index')]);
   await Promise.all([a,b].map(c=>until(()=>c.eval("Boolean(state?.version)"),'Settings booted')));
+  await verifyCompactSettings(a, until);
   await Promise.all([pa,pb].map(c=>until(()=>c.eval("Boolean(window.__pet?.cat.ready && !window.__pet?.cat.loadError)"),'Cat sprites loaded')));
   for(const c of [a,b]) assert.equal(await c.eval("state.relay.relayUrl"),'http://127.0.0.1:8791');
   // Synthetic renderer-only status checks supplement the real sends below.
@@ -340,17 +347,18 @@ try {
   await until(async()=>(await online(a))&&(await online(b)),'Both real clients online');
   await Promise.all([usage(a,0),usage(b,0)]);
   await until(()=>pa.eval("document.getElementById('pair-phone').hidden"),'Phone remained visible after pairing');
-  // Genuine concurrent feedback: pairing success is still being displayed
-  // when B clicks the newly available free trial button.
+  // Genuine same-flow feedback: when B immediately tests, the paired
+  // invitation and the free trial receipt become one complete speech bubble.
   await waitText(pb,'pair-phone-speech','找到 TA 啦');
   assert.ok(await pb.eval("!document.getElementById('pair-phone-speech').hidden"));
   await clickPairControl(pb,'test');
-  await waitText(pb,'touch-result','试着贴贴，成功啦');
-  await assertBubbleAvoidance(pb,['pair-phone-speech','touch-result']);
+  await waitText(pb,'touch-result','找到 TA 啦！试着贴贴，成功啦！这次没扣次数。');
+  await until(()=>pb.eval("document.getElementById('pair-phone-speech').hidden"),'Stale pairing prompt remained after successful trial');
+  await assertBubbleAvoidance(pb,['touch-result']);
   const earlyFrame=await until(()=>receive(pa),'A rendered B free trial immediately after pairing');
   await Promise.all([usage(a,0),usage(b,0)]);
   const trialClip=await pb.eval(`(() => {
-    const r=['pair-phone-speech','touch-result'].map(id=>document.getElementById(id).getBoundingClientRect());
+    const r=['touch-result'].map(id=>document.getElementById(id).getBoundingClientRect());
     const p=__pet.cat.root.position.clone().set(__pet.cat.root.position.x,__pet.cat.root.position.y+.6,0).project(__pet.camera);
     const cx=(p.x+1)*innerWidth/2,cy=(1-p.y)*innerHeight/2;
     const x=Math.max(0,Math.floor(Math.min(cx-100,...r.map(v=>v.left))-12));
@@ -367,7 +375,7 @@ try {
   // Visibility is session-only and deliberately absent from getSettings().
   await b.eval("set('visible',false)");
   await until(async()=>await online(a)&&await online(b),'Hidden B stayed online');
-  await pat(pa);
+  await pat(pa,true);
   await waitText(pa,'touch-result','TA 的小猫不方便接信，这次没扣次数。');
   await Promise.all([usage(a,0),usage(b,0)]);
   await sleep(1100);
@@ -377,7 +385,7 @@ try {
   await b.eval("set('visible',true)");
   await sleep(1100);
   // The first visible free test must still be available after the failed attempt.
-  const trials=[{direction:'B → A',frame:earlyFrame,used:0,genuineConcurrentBubbles:true}];
+  const trials=[{direction:'B → A',frame:earlyFrame,used:0,genuineMergedPairFeedback:true}];
   for(const [from,fromPet,to,direction] of [[a,pa,pb,'A → B']]){
     await clickPairControl(fromPet,'test');
     await waitText(fromPet,'touch-result','试着贴贴，成功啦');

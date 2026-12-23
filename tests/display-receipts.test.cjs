@@ -81,11 +81,11 @@ test('renderer only sends positive confirmation after a genuine visible frame',(
       }, grab:null, nestAt:null, incomingReceipts:new Set(['a']),
       document:{visibilityState:marker==='hidden'?'hidden':'visible'},
       window:{pet:{confirmCuddleRender(id,rendered){steps.push('confirmation');confirmations.push([id,rendered]);}}},
-      tickBubbleLayout(){}, requestAnimationFrame(){},updatePhoneAffordance(){},
+      tickBubbleLayout(){}, refreshPointerInteraction(){}, requestAnimationFrame(){},updatePhoneAffordance(){},
       tickDesktopPairOverlay(){},updateDesktopPairOverlay(){}, updateDesktopPair(){}, updateSignalMenu(){},
     });
     const start=appCode.indexOf('function frame()');
-    const stop=appCode.indexOf('const lastPointer', start);
+    const stop=appCode.indexOf('// One narrow, one-shot cursor sample', start);
     const excerpt=appCode.slice(start,stop);
     if(marker==='bad-render') assert.throws(()=>vm.runInContext(excerpt+'\nframe();',c),/renderer/);
     else vm.runInContext(excerpt+'\nframe();',c);

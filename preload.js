@@ -142,6 +142,8 @@ ipcRenderer.send('cuddle-relay-ready');
 
 contextBridge.exposeInMainWorld('pet', {
   setInteractive: (on) => ipcRenderer.send('interactive', !!on),
+  getDesktopPointer: () => ipcRenderer.invoke('desktop-pointer'),
+  openDesktopSettings: () => ipcRenderer.send('desktop-open-settings'),
   setOpacity: (v) => ipcRenderer.send('opacity', v),
   getSettings: () => ipcRenderer.invoke('get-settings'),
   getDesktopInviteState: () => ipcRenderer.invoke('desktop-invite-state'),
