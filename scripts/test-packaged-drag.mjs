@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -196,6 +197,38 @@ try {
   await mouse('mousePressed',settingsButton.x,settingsButton.y,true);
   await mouse('mouseReleased',settingsButton.x,settingsButton.y,false);
   await until(async()=>{const p=await(await fetch('http://127.0.0.1:'+port+'/json')).json();return p.some(v=>v.type==='page'&&v.url.endsWith('/renderer/settings.html'));},'One settings click did not open the settings window');
+  if(out) {
+    const targetSettings=await until(async()=> {
+      const pages=await(await fetch('http://127.0.0.1:'+port+'/json')).json();
+      return pages.find(v=>v.type==='page'&&v.url.endsWith('/renderer/settings.html'));
+    },'Settings target missing');
+    const settingsWs=new WebSocket(targetSettings.webSocketDebuggerUrl);
+    await new Promise((resolve,reject)=>{settingsWs.addEventListener('open',resolve,{once:true});settingsWs.addEventListener('error',reject,{once:true})});
+    let srid=0;
+    const invoke=(method,params={})=>new Promise((resolve,reject)=>{
+      const id=++srid;
+      const listen=e=>{const v=JSON.parse(e.data);if(v.id!==id)return;clearTimeout(timer);settingsWs.removeEventListener('message',listen);v.error?reject(Error(v.error.message)):resolve(v.result)};
+      const timer=setTimeout(()=>{settingsWs.removeEventListener('message',listen);reject(Error(method+' timed out'))},12000);
+      settingsWs.addEventListener('message',listen);settingsWs.send(JSON.stringify({id,method,params}));
+    });
+    try {
+      await until(async()=>{const r=await invoke('Runtime.evaluate',{expression:"Boolean(state?.version && document.getElementById('openAtLogin').checked)",returnByValue:true});return r.result.value},'Settings not rendered, ready for screenshot');
+      await invoke('Page.bringToFront');
+      await wait(500);
+      let png;
+      try { png=(await invoke('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data; }
+      catch(error) {
+        console.warn('CDP settings screenshot unavailable; using actual isolated runner desktop capture:',error.message);
+        const {result}=await invoke('Runtime.evaluate',{expression:'({x:screenX,y:screenY,w:outerWidth,h:outerHeight,dpr:devicePixelRatio})',returnByValue:true});
+        const {x,y,w,h,dpr}=result.value;
+        const [sx,sy,sw,sh]=[x,y,w,h].map(n=>Math.round(n*dpr));
+        const filename=join(out,'aria-settings-compact.png');
+        const script=`Add-Type -AssemblyName System.Drawing; $bmp=New-Object System.Drawing.Bitmap(${sw},${sh}); $g=[System.Drawing.Graphics]::FromImage($bmp); try { $g.CopyFromScreen(${sx},${sy},0,0,$bmp.Size); $bmp.Save('${filename.replaceAll("'","''")}',[System.Drawing.Imaging.ImageFormat]::Png) } finally { $g.Dispose(); $bmp.Dispose() }`;
+        execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{timeout:10000});
+      }
+      if(png)writeFileSync(join(out,'aria-settings-compact.png'),Buffer.from(png,'base64'));
+    } finally {settingsWs.close()}
+  }
   console.log(JSON.stringify({right,left,fall,landed,nest,stationaryHoverFirstClick:true,unpairedSettingsOpened:true},null,2));
 } finally {
   ws.close();

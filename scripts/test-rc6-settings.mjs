@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
 
 // Run against the packaged application's real settings renderer on an
 // isolated profile. Exercise the user's visible controls, not just state.
@@ -21,11 +20,10 @@ export async function verifyCompactSettings(c, until) {
       s.relayClosed && s.advancedHidden && s.hasNoHorizontalScroll && s;
   },'Initial settings are not compact and readable').catch(error=>{throw Error(error.message+' | '+JSON.stringify(latest))});
   assert.equal(initial.autoStart,true,'New isolated profile did not default to auto-start');
-  // The second-launched settings window is frontmost. Ask Chromium to
-  // paint this viewport explicitly, even if the other full-screen pet overlaps it.
-  await c.call('Page.bringToFront');
-  const shot=await c.call('Page.captureScreenshot',{format:'png',fromSurface:false,captureBeyondViewport:false});
-  writeFileSync('aria-settings-compact.png',Buffer.from(shot.data,'base64'));
+
+  // Visual evidence is captured separately from the single installed
+  // normal package (no competing overlapping settings window).
+  console.log('Compact settings initial layout validated:',JSON.stringify(initial));
 
   // Native login registration is explicitly disabled in isolated builds;
   // here we verify the persisted preference, not the Windows registry.
