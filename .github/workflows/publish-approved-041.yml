@@ -1,6 +1,5 @@
-# One-time release workflow for the owner-approved 0.4.1 only.
-# Deliberately pinned to the verified candidate and three exact CI run IDs.
-name: Publish approved Aria 0.4.1
+# One-time finalization of the owner-approved, already-uploaded 0.4.1 draft.
+name: Finalize approved Aria 0.4.1
 on:
   push:
     branches: [main]
@@ -11,79 +10,39 @@ concurrency:
   group: aria-release-approved-0-4-1
   cancel-in-progress: false
 jobs:
-  publish:
-    if: github.event.head_commit.message == 'Release Aria 0.4.1 (approved 2026-12-23)'
+  finalize:
+    if: github.event.head_commit.message == 'Finalize verified Aria 0.4.1 release draft'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      actions: read
       contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       CANDIDATE: 8b2b2fa352114c759b519144dadcb3320577f91d
+      TARGET: 224c7ac498639a603ef7ce51552a32041f04fe81
+      DRAFT_ID: '494247839'
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Confirm exact approved source and successful independent workflows
+      - name: Confirm authorized draft and all successful validation runs
         shell: bash
         run: |
           set -euo pipefail
           test "$REPO" = xiexy2hi-cpu/aria-desktop-cat
-          test "$(git rev-parse HEAD^2)" = "$CANDIDATE"
-          test "$(node -p "require('./package.json').version")" = 0.4.1
-          git diff --exit-code "$CANDIDATE" HEAD -- . ':!README.md' ':!.github/workflows/publish-approved-041.yml'
           for id in 51285242098 51285242196 51285242275; do
             gh api "repos/$REPO/actions/runs/$id" | jq -e --arg sha "$CANDIDATE" '.head_sha==$sha and .conclusion=="success" and .status=="completed"'
           done
-          if gh release view v0.4.1 --repo "$REPO" >/dev/null 2>&1; then
-            echo 'Release already exists; stopping rather than overwriting.' >&2
-            exit 1
-          fi
-      - name: Retrieve and verify the already-tested Windows package
+          gh api "repos/$REPO/releases/$DRAFT_ID" > draft.json
+          jq -e --arg target "$TARGET" '.draft==true and .prerelease==false and .tag_name=="v0.4.1" and .target_commitish==$target and (.assets|length)==3' draft.json
+      - name: Check original verified package and draft asset digests
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p release-assets
+          mkdir release-assets
           gh run download 51285242275 --repo "$REPO" --name Aria-drag-Windows-candidate --dir release-assets
           python - <<'PY'
-          from pathlib import Path
-          import base64,hashlib,re
-          root=Path('release-assets')
-          exe=root/'Aria-DesktopCat-0.4.1-Setup.exe'
-          block=root/'Aria-DesktopCat-0.4.1-Setup.exe.blockmap'
-          metadata=(root/'latest.yml').read_text()
-          assert exe.stat().st_size>50_000_000 and block.stat().st_size>0
-          digest=base64.b64encode(hashlib.sha512(exe.read_bytes()).digest()).decode()
-          assert re.search(r'^version:\s*0\.4\.1\s*$',metadata,re.M)
-          assert exe.name in metadata and digest in metadata
-          assert sorted(x.name for x in root.iterdir())==sorted([exe.name,block.name,'latest.yml'])
-          print('Installer SHA-512, update manifest, blockmap and version verified')
-          PY
-      - name: Create draft, verify complete assets, publish
-        shell: bash
-        run: |
-          set -euo pipefail
-          cat > release-notes.md <<'NOTES'
-          ## Aria 0.4.1
-          - 更自然的桌宠动效：提起拖动、猫窝休息及离开猫窝。
-          - 桌面小电话邀请/接受邀请，简化设置页与配对操作，双击软件图标打开设置。
-          - 「贴贴」「加油」「晚安」三种暗号，真实送达提示与不遮挡气泡；离线不扣次数。
-          - 免费试用码仅手动输入，服务端验证；已配对与已解锁权益升级后保留。
-          - 设置中可匿名反馈建议；新增默认开机启动（尊重既有关闭选择）。
-          
-          Windows x64：下载 Aria-DesktopCat-0.4.1-Setup.exe。旧版本可直接升级，无需卸载或重新配对。
-          
-          已通过源码回归、Windows 双端联调及 0.4.0 原地升级验收。请勿公开分享配对码或作者私下发放的兑换码。
-          NOTES
-          gh release create v0.4.1 release-assets/* --repo "$REPO" --target "$GITHUB_SHA" --title "Aria 小猫咪 v0.4.1" --notes-file release-notes.md --draft
-          gh api "repos/$REPO/releases/tags/v0.4.1" > draft.json
-          python - <<'PY'
-          import json,pathlib,hashlib
+          import json,pathlib,hashlib,base64,re
           r=json.loads(pathlib.Path('draft.json').read_text())
-          assert r['draft'] and r['tag_name']=='v0.4.1'
           assets={a['name']:a for a in r['assets']}
           paths=list(pathlib.Path('release-assets').iterdir())
           assert set(assets)==set(p.name for p in paths)
@@ -93,7 +52,16 @@ jobs:
               digest=a.get('digest')
               if digest:
                   assert digest=='sha256:'+hashlib.sha256(p.read_bytes()).hexdigest()
-          print('All 3 draft release assets confirmed')
+          root=pathlib.Path('release-assets')
+          exe=root/'Aria-DesktopCat-0.4.1-Setup.exe'
+          metadata=(root/'latest.yml').read_text()
+          digest=base64.b64encode(hashlib.sha512(exe.read_bytes()).digest()).decode()
+          assert re.search(r'^version:\s*0\.4\.1\s*$',metadata,re.M) and exe.name in metadata and digest in metadata
+          print('Existing draft has the exact three verified release assets; package manifest matches')
           PY
-          gh release edit v0.4.1 --repo "$REPO" --draft=false --latest
+      - name: Publish this exact draft, never create a second release
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --method PATCH "repos/$REPO/releases/$DRAFT_ID" -F draft=false -f make_latest=true | jq -e '.id==494247839 and .draft==false and .tag_name=="v0.4.1"'
           gh api "repos/$REPO/releases/latest" | jq -e '.tag_name=="v0.4.1" and .draft==false and .prerelease==false and (.assets|length)==3'
