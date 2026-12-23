@@ -103,9 +103,22 @@
   #moreSettings { padding: 8px 13px; }
   #updateBadge { font-weight: 500; color: var(--accent); }
   #pairAllowance { color: var(--accent); font-size: 14px; font-weight: 600; margin: 5px 0 9px; }
+  #publicFreeCode { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 10px; margin:8px 0; background:#fbf6ee; border:1px solid var(--line); border-radius:10px; }
+  #publicFreeCode .label { font-size:14px; font-weight:600; }
+  #freeCodeValue { font: 14px/1.5 "Segoe UI", sans-serif; color:var(--accent); user-select:text; overflow-wrap:anywhere; }
+  #freeCodeFeedback:empty { display:none; }
   #networkAdvanced { border-top: 1px solid var(--line); }
   #networkAdvanced .relay-form { padding-top: 0; }
   #signalPanel .relay-actions button { flex: 1; }
+  #feedbackPanel { margin: 0 3px; }
+  #feedbackPanel > summary { padding: 4px 0; color: var(--accent); }
+  #feedbackPanel .feedback-form { margin: 7px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  #feedbackText { display: block; width: 100%; min-height: 100px; resize: vertical; border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; background: #fffefa; color: var(--text); font: inherit; user-select: text; }
+  #feedbackPanel label { display: block; font-weight: 600; margin-bottom: 7px; }
+  #feedbackPanel .feedback-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+  #feedbackCount { color: var(--dim); font-size: 12px; }
+  #feedbackStatus:empty { display: none; }
+  #feedbackStatus[data-success="true"] { color: var(--good); }
   footer { display: flex; justify-content: space-between; align-items: center; margin: 9px 2px 0; }
   footer .tip { color: var(--dim); font-size: 12px; }
   @media (prefers-reduced-motion: reduce) { .switch span, .switch span::after { transition: none; } }
@@ -178,6 +191,11 @@
       </div>
       <div class="relay-status" id="cuddleStatus" aria-live="polite"></div>
       <div id="pairAllowance" aria-live="polite"></div>
+      <div id="publicFreeCode">
+        <div><div class="label">免费解锁码</div><code id="freeCodeValue">tietieguaibao</code>
+          <div class="hint" id="freeCodeFeedback" aria-live="polite"></div></div>
+        <button type="button" class="btn" id="copyFreeCode">复制</button>
+      </div>
       <details id="manualInvite" hidden>
         <summary>手动复制邀请</summary>
         <label for="inviteOut">请完整复制，无需删除任何文字</label>
@@ -247,6 +265,20 @@
         <div id="relayErrorDetail" class="hint" role="status" hidden></div>
       </div>
     </details>
+  </details>
+
+  <details id="feedbackPanel">
+    <summary>给 Aria 留个建议</summary>
+    <form id="feedbackForm" class="feedback-form">
+      <label for="feedbackText">你希望 Aria 做得更好的地方</label>
+      <textarea id="feedbackText" rows="4" maxlength="500" required aria-describedby="feedbackPrivacy" placeholder="例如：希望晚安时的小猫可以……"></textarea>
+      <p id="feedbackPrivacy" class="hint">仅将你填写的内容匿名发给作者，不会附带配对或设备信息。请勿填写个人隐私。</p>
+      <div class="feedback-actions">
+        <span id="feedbackCount" aria-label="已填写字数">0 / 500</span>
+        <button id="feedbackSend" type="submit" class="btn accent" disabled>发送给作者</button>
+      </div>
+      <p id="feedbackStatus" class="hint" role="status" aria-live="polite"></p>
+    </form>
   </details>
 
   <footer>
@@ -389,6 +421,7 @@
       && Number.isSafeInteger(relay.trialUsed) && Number.isSafeInteger(relay.trialLimit)
       && (relay.unlocked === true || Number.isSafeInteger(relay.trialRemaining));
     let allowance = '';
+    $('#publicFreeCode').hidden = relay.unlocked === true;
     $('#relayAdvanced').hidden = !fullyPaired || relay.unlocked === true;
     if ($('#relayAdvanced').hidden) $('#relayAdvanced').open = false;
     if (!fullyPaired) {
@@ -460,6 +493,56 @@
   $('#hide').addEventListener('click', () => set('visible', false));
   $('#quit').addEventListener('click', () => window.pet.quit());
 
+  // Suggestions are independent of pairing and settings refreshes.
+  const feedbackText = $('#feedbackText');
+  const feedbackSend = $('#feedbackSend');
+  const feedbackStatus = $('#feedbackStatus');
+  let feedbackSending = false;
+  function refreshFeedbackForm() {
+    $('#feedbackCount').textContent = feedbackText.value.length + ' / 500';
+    feedbackText.disabled = feedbackSending;
+    feedbackSend.disabled = feedbackSending || !feedbackText.value.trim() || feedbackText.value.length > 500;
+    feedbackSend.textContent = feedbackSending ? '正在发送…' : '发送给作者';
+  }
+  feedbackText.addEventListener('input', () => {
+    feedbackStatus.textContent = '';
+    feedbackStatus.dataset.success = 'false';
+    refreshFeedbackForm();
+  });
+  $('#feedbackPanel').addEventListener('toggle', (event) => {
+    if (event.target.open) feedbackText.scrollIntoView({ block: 'center', behavior: 'instant' });
+  });
+  $('#feedbackForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (feedbackSend.disabled || feedbackSending) return;
+    feedbackSending = true;
+    feedbackStatus.dataset.success = 'false';
+    feedbackStatus.textContent = '正在把你的想法送给作者…';
+    refreshFeedbackForm();
+    try {
+      const result = await window.pet.submitFeedback(feedbackText.value);
+      if (result?.status === 'received') {
+        feedbackText.value = '';
+        feedbackStatus.dataset.success = 'true';
+        feedbackStatus.textContent = '建议已送达，谢谢你帮 Aria 变得更好！';
+      } else {
+        const messages = {
+          invalid: '请填写 1–500 字的建议。',
+          busy: '建议正在发送，请稍等。',
+          'slow-down': '请稍等片刻，再发送新的建议。',
+          limited: '反馈暂时较多，请稍后再试。',
+        };
+        feedbackStatus.textContent = messages[result?.status] || '还没确认收到，内容已保留，可以再试一次。';
+      }
+    } catch {
+      feedbackStatus.textContent = '还没确认收到，内容已保留，可以再试一次。';
+    } finally {
+      feedbackSending = false;
+      refreshFeedbackForm();
+    }
+  });
+  refreshFeedbackForm();
+
   $('#createInvite').addEventListener('click', async () => {
     $('#createInvite').disabled = true;
     $('#inviteCopyStatus').textContent = '';
@@ -519,6 +602,19 @@
     } catch (error) {
       $('#cuddleStatus').textContent = error.message || '解除配对失败；请联网后重试';
       $('#unlinkCuddle').disabled = false;
+    }
+  });
+  $('#copyFreeCode').addEventListener('click', async () => {
+    const code = $('#freeCodeValue').textContent.trim();
+    try {
+      await window.pet.copyText(code);
+      $('#freeCodeFeedback').textContent = '已复制';
+      if (!$('#relayAdvanced').hidden) {
+        $('#relayAdvanced').open = true;
+        $('#licenseCode').value = code;
+      }
+    } catch {
+      $('#freeCodeFeedback').textContent = '复制失败，可手动选中复制';
     }
   });
   $('#redeemCode').addEventListener('click', async () => {

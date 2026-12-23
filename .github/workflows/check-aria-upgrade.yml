@@ -1,0 +1,104 @@
+name: Aria installed upgrade preserves pairing
+on:
+  push:
+    branches: [test/aria-041-polish]
+permissions:
+  contents: read
+jobs:
+  windows-upgrade:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      REF_FOR_LOOPBACK: ${{ github.ref }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          # Exact published v0.4.0 source, not a moving branch.
+          ref: 23c6fb6048c620a674b50bf0b346ca472cad70aa
+          path: upgrade-origin
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            upgrade-origin/package-lock.json
+      - name: Check installer identity and data retention contract
+        shell: pwsh
+        run: |
+          node --test tests/upgrade-contract.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw "Upgrade contract regression" }
+          node -e "const a=require('./upgrade-origin/package.json'),b=require('./package.json'),assert=require('node:assert/strict'); for(const k of ['appId','productName']) assert.equal(b.build[k],a.build[k],k); assert.equal(b.name,a.name); assert.equal(b.build.nsis.deleteAppDataOnUninstall,false); assert.equal(b.build.nsis.perMachine,a.build.nsis.perMachine); assert.notEqual(b.version,a.version)"
+          if ($LASTEXITCODE -ne 0) { throw "Installer identity changed" }
+      - name: Build exact published source with isolated transport
+        working-directory: upgrade-origin
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'Old build npm ci failed' }
+          node ../scripts/prepare-upgrade-origin.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Old build test-only patch failed' }
+          npm run dist -- --publish never
+          if ($LASTEXITCODE -ne 0) { throw 'Old source build failed' }
+      - name: Build the new version with isolated transport
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'New build npm ci failed' }
+          node scripts/prepare-loopback-e2e.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'New build test-only patch failed' }
+          npm run dist -- --publish never
+          if ($LASTEXITCODE -ne 0) { throw 'New source build failed' }
+      - name: Install local Worker tooling
+        shell: pwsh
+        run: |
+          $tool = Join-Path $env:RUNNER_TEMP 'AriaUpgradeWrangler'
+          npm install --prefix $tool --registry https://registry.npmjs.org wrangler@4.173.1
+          if ($LASTEXITCODE -ne 0) { throw 'Local Wrangler setup failed' }
+      - name: Pair in installed 0.4.0, perform actual NSIS upgrade, verify both old pairs
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'AriaUpgradeInstall'
+          $fixtureDir = Join-Path $env:RUNNER_TEMP 'AriaUpgradeFixtures'
+          $old = Get-ChildItem -Path 'upgrade-origin/dist/Aria-*-Setup.exe' | Select-Object -First 1
+          $new = Get-ChildItem -Path 'dist/Aria-*-Setup.exe' | Select-Object -First 1
+          if (!$old -or !$new) { throw 'Missing old or new installer' }
+          $newVersion = node -p "require('./package.json').version"
+          # Same install directory and NSIS product registry, normal Windows user.
+          $setup = Start-Process -FilePath $old.FullName -ArgumentList '/S', "/D=$install" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Old installation failed: $($setup.ExitCode)" }
+          $tool = Join-Path $env:RUNNER_TEMP 'AriaUpgradeWrangler/node_modules/wrangler/bin/wrangler.js'
+          $workerLog = Join-Path $env:RUNNER_TEMP 'aria-upgrade-worker-out.txt'
+          $workerErr = Join-Path $env:RUNNER_TEMP 'aria-upgrade-worker-err.txt'
+          $state = Join-Path $env:RUNNER_TEMP 'AriaUpgradeWorkerState'
+          $worker = Start-Process node -ArgumentList ('"{0}"' -f $tool), 'dev', '--local', '--ip', '127.0.0.1', '--port', '8791', '--config', 'cloudflare/wrangler-e2e.toml', '--persist-to', ('"{0}"' -f $state) -RedirectStandardOutput $workerLog -RedirectStandardError $workerErr -WindowStyle Hidden -PassThru
+          try {
+            $ready = $false
+            for ($n=0; $n -lt 60 -and !$ready; $n++) {
+              try { $ready = (Invoke-RestMethod http://127.0.0.1:8791/health -TimeoutSec 1).ok } catch { Start-Sleep -Milliseconds 300 }
+            }
+            if (!$ready) { throw 'Isolated Worker did not become healthy' }
+            $exe = Join-Path $install 'Aria.exe'
+            node scripts/test-packaged-upgrade.mjs seed $exe '0.4.0' $fixtureDir
+            if ($LASTEXITCODE -ne 0) { throw 'Could not establish real paired baselines in old app' }
+            # No uninstall/profile cleanup; only run the new NSIS installer over old.
+            $setup = Start-Process -FilePath $new.FullName -ArgumentList '/S', "/D=$install" -Wait -PassThru
+            if ($setup.ExitCode -ne 0) { throw "Actual in-place upgrade failed: $($setup.ExitCode)" }
+            # The Worker, DB, default userData and explicit peer profiles remain unchanged.
+            node scripts/test-packaged-upgrade.mjs verify $exe $newVersion $fixtureDir
+            if ($LASTEXITCODE -ne 0) { throw 'Actual installed upgrade lost pairing or entitlement' }
+          } finally {
+            if ($null -ne $worker -and !$worker.HasExited) { Stop-Process -Id $worker.Id -Force }
+          }
+      - name: Save anonymous upgrade proof, never installers or profile data
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aria-Windows-upgrade-evidence
+          path: aria-upgrade-e2e-results.json
+          if-no-files-found: error
+          retention-days: 7

@@ -32,6 +32,11 @@ function isBackgroundLaunch(args) {
 }
 
 const DEFAULT_CUDDLE_RELAY_URL = 'https://aria-cuddle-relay.xiexy2hi.workers.dev';
+const FEEDBACK_URL = 'https://aria-feedback.xiexy2hi.workers.dev/v1/feedback';
+const FEEDBACK_MAX_LENGTH = 500;
+let pendingFeedback = null;
+let feedbackInFlight = false;
+let feedbackLastSent = 0;
 const CUDDLE_SIGNALS = new Map([['miss-you', '贴贴'], ['cheer', '加油'], ['goodnight', '晚安']]);
 
 const settings = {
@@ -740,6 +745,45 @@ ipcMain.on('desktop-nest-place', (event, value, occupied = true) => {
   settings.nestOccupied = occupied;
   saveSettings();
   if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('cmd', { cmd: 'settings', value: { nest } });
+});
+
+// Feedback is a separate, fixed service; never send pair credentials, settings,
+// installation identifiers or anything except the explicitly typed text and
+// a fresh random idempotency ID. Only the Settings main frame may submit.
+ipcMain.handle('feedback-submit', async (event, rawText) => {
+  if (!isSettingsSender(event) || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) {
+    throw new Error('只能从设置窗口提交建议');
+  }
+  const text = typeof rawText === 'string' ? rawText.trim() : '';
+  if (!text || text.length > FEEDBACK_MAX_LENGTH || /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(text)) return { status: 'invalid' };
+  if (feedbackInFlight) return { status: 'busy' };
+  if (feedbackLastSent && Date.now() - feedbackLastSent < 10_000) return { status: 'slow-down' };
+  if (!pendingFeedback || pendingFeedback.text !== text) {
+    pendingFeedback = { text, requestId: randomBytes(16).toString('hex') };
+  }
+  const request = pendingFeedback;
+  feedbackInFlight = true;
+  try {
+    const response = await fetch(FEEDBACK_URL, {
+      method: 'POST', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(request), signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 429) return { status: 'limited' };
+    const receipt = await response.json().catch(() => ({}));
+    if (!response.ok || receipt.accepted !== true || receipt.requestId !== request.requestId) {
+      return { status: 'unconfirmed' };
+    }
+    pendingFeedback = null;
+    feedbackLastSent = Date.now();
+    return { status: 'received' };
+  } catch {
+    // A request could have reached the service even if its receipt was lost.
+    // Keep the same random ID for an unchanged draft on retry.
+    return { status: 'unconfirmed' };
+  } finally {
+    feedbackInFlight = false;
+  }
 });
 
 ipcMain.handle('get-settings', (event) => {

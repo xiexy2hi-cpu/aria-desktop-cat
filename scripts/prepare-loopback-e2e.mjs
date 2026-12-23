@@ -14,6 +14,8 @@ if (process.env.GITHUB_ACTIONS !== 'true' || !isolatedQaRefs.has(process.env.REF
   throw new Error('Loopback build only belongs on the isolated QA runner');
 }
 patch('main.js',[
+  ["const FEEDBACK_URL = 'https://aria-feedback.xiexy2hi.workers.dev/v1/feedback';",
+   "const FEEDBACK_URL = process.argv.includes(ISOLATED_TEST_FLAG) ? 'http://127.0.0.1:8792/v1/feedback' : 'https://aria-feedback.xiexy2hi.workers.dev/v1/feedback';"],
   ["const DEFAULT_CUDDLE_RELAY_URL = 'https://aria-cuddle-relay.xiexy2hi.workers.dev';",
    `const DEFAULT_CUDDLE_RELAY_URL = '${relay}';`],
   ["  if (url.protocol !== 'https:' || url.username || url.password) {",

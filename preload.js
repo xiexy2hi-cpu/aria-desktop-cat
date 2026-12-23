@@ -146,6 +146,7 @@ contextBridge.exposeInMainWorld('pet', {
   openDesktopSettings: () => ipcRenderer.send('desktop-open-settings'),
   setOpacity: (v) => ipcRenderer.send('opacity', v),
   getSettings: () => ipcRenderer.invoke('get-settings'),
+  submitFeedback: (text) => ipcRenderer.invoke('feedback-submit', text),
   getDesktopInviteState: () => ipcRenderer.invoke('desktop-invite-state'),
   copyDesktopInvite: () => ipcRenderer.invoke('desktop-copy-pair-invite'),
   joinDesktopInvite: (invite) => ipcRenderer.invoke('desktop-join-pair-invite', invite),

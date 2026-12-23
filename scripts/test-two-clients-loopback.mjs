@@ -3,6 +3,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {verifyCompactSettings} from './test-rc6-settings.mjs';
+import {verifyPackagedFeedback} from './test-packaged-feedback.mjs';
 
 const conns=[];
 async function until(fn,label,ms=12000){
@@ -330,6 +331,13 @@ try {
   const [a,b,pa,pb]=await Promise.all([connect(9251,'settings'),connect(9252,'settings'),connect(9251,'index'),connect(9252,'index')]);
   await Promise.all([a,b].map(c=>until(()=>c.eval("Boolean(state?.version)"),'Settings booted')));
   await verifyCompactSettings(b, until);
+  await until(()=>b.eval("!document.getElementById('publicFreeCode').hidden && document.getElementById('freeCodeValue').textContent.trim()==='tietieguaibao'"),'Public free unlock code missing before pairing');
+  await click(b,'copyFreeCode');
+  await waitText(b,'freeCodeFeedback','已复制');
+  assert.equal(isolatedWindowsClipboard(),'tietieguaibao','Public unlock code was not copied');
+
+  await verifyPackagedFeedback(b, until);
+  console.log('Packaged Settings feedback submit, receipt retry and authorized read passed');
   await Promise.all([pa,pb].map(c=>until(()=>c.eval("Boolean(window.__pet?.cat.ready && !window.__pet?.cat.loadError)"),'Cat sprites loaded')));
   for(const c of [a,b]) assert.equal(await c.eval("state.relay.relayUrl"),'http://127.0.0.1:8791');
   // Real invitation before ever creating a nest. Stop autonomous walking

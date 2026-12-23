@@ -151,3 +151,22 @@ test('only the pairing code is shown by default; the copied/hand-copy invitation
     assert.equal(nodes['#inviteOut'].value,inviteActive?invite:'');
   }
 });
+
+test('public free unlock code is visible before pairing and safely copied, never automatically redeemed',async()=>{
+  const source=readFileSync(join(root,'cloudflare','worker.mjs'),'utf8');
+  const code=source.match(/PUBLIC_UNLOCK_CODE = '([^']+)'/)[1];
+  assert.ok(html.includes('id="freeCodeValue">'+code+'</code>'));
+  const start=html.indexOf("  $('#copyFreeCode').addEventListener");
+  const end=html.indexOf("  $('#redeemCode').addEventListener",start);
+  for(const paired of [false,true]){
+    const nodes={'#freeCodeValue':{textContent:code},'#copyFreeCode':{addEventListener(_,fn){this.click=fn}},
+      '#freeCodeFeedback':{},'#relayAdvanced':{hidden:!paired,open:false},'#licenseCode':{value:''}};
+    const copied=[];
+    vm.runInNewContext(html.slice(start,end),{$:id=>nodes[id],window:{pet:{copyText:async(v)=>copied.push(v)}}});
+    await nodes['#copyFreeCode'].click();
+    assert.deepEqual(copied,[code]);
+    assert.equal(nodes['#freeCodeFeedback'].textContent,'已复制');
+    assert.equal(nodes['#relayAdvanced'].open,paired);
+    assert.equal(nodes['#licenseCode'].value,paired?code:'');
+  }
+});
