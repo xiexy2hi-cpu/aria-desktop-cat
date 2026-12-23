@@ -10,6 +10,7 @@ jobs:
     timeout-minutes: 30
     env:
       REF_FOR_LOOPBACK: ${{ github.ref }}
+      ARIA_QA_TRIAL_CODE: 'qaupgradefixture'
       WRANGLER_SEND_METRICS: "false"
     steps:
       - uses: actions/checkout@v4

@@ -13,6 +13,8 @@ npx wrangler login --scopes account:read user:read workers_scripts:write
 npx wrangler deploy --config cloudflare/wrangler.toml
 ```
 
+需在 Cloudflare 私有 Secret 中设置 `TRIAL_UNLOCK_CODE`；缺失时不授予免费永久解锁。轮换只影响尚未兑换的旧码，已兑换权益仍保留。禁止将实际码写入任何版本库或构建产物。线上部署时保留既有匿名统计、绑定和数据库，不要直接用旧版 Worker 覆盖线上增强版本。
+
 当前部署地址：`https://aria-cuddle-relay.xiexy2hi.workers.dev`。用浏览器打开该地址后加 `/health`，应返回 `{"ok":true}`。
 
 ## 配对

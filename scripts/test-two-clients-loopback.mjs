@@ -1,4 +1,3 @@
-import {readFileSync} from 'node:fs';
 import {strict as assert} from 'node:assert';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {writeFileSync} from 'node:fs';
@@ -756,7 +755,8 @@ try {
   await until(()=>a.eval("document.getElementById('freeCodeFeedback').textContent.includes('验证码无效') && !redeemBusy"),'Invalid code should be rejected by actual Worker');
   assert.equal(await value(a,'licenseCode'),'qa-not-a-code');
   await usage(a,4);
-  const validCode = readFileSync('cloudflare/worker.mjs','utf8').match(/PUBLIC_UNLOCK_CODE = '([^']+)'/)[1];
+  const validCode = process.env.ARIA_QA_TRIAL_CODE;
+  assert.equal(validCode?.length,7,'QA must exercise seven-character manual entry');
   await a.eval(`document.getElementById('licenseCode').value=${JSON.stringify(validCode)}`);
   await click(a,'redeemCode');
   await until(()=>a.eval("state.relay.unlocked===true && document.getElementById('licenseCode').value==='' && document.getElementById('publicFreeCode').hidden"),'Valid manually entered code did not unlock');

@@ -71,11 +71,11 @@ npm start
 
 ### 配对解锁码
 
-当前免费版支持两种永久解锁方式：输入公开的永久免费体验码，或在收款后向用户发放一次性付费码。解锁状态由 Cloudflare 服务端保存，并同步到这对设备。
+当前免费版支持两种永久解锁方式：输入作者私下发放的试用兑换码，或在收款后向用户发放一次性付费码。解锁状态由 Cloudflare 服务端保存，并同步到这对设备。
 
 付费码采用人工签发，项目不包含支付平台或自动售码。服务部署者先在本机运行 `scripts/setup-license-admin.ps1` 配置 Cloudflare 管理密钥，然后在确认收款后运行 `scripts/create-license-code.ps1`；新码只显示一次，交给对应购买者使用。管理密钥的本机副本使用当前 Windows 账户的 DPAPI 加密，保存在被 Git 忽略的 `.local/` 目录。
 
-服务端管理接口要求 `ADMIN_CODE_SECRET` Cloudflare Secret；请勿把该密钥或买家的一次性码提交到仓库或公开宣传内容。
+服务端使用 Cloudflare Secret `TRIAL_UNLOCK_CODE` 验证作者发放的试用码，并使用 `ADMIN_CODE_SECRET` 保护管理接口。不得把实际兑换码、密钥、凭据写入客户端、仓库、公开宣传、日志或截图；测试只使用隔离虚构值。
 
 ## 技术说明
 

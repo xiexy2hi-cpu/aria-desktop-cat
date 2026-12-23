@@ -177,7 +177,7 @@ async function sendSignal(from,to,used,unlocked){
 }
 async function unlock(a,b){
   await a.s.evaluate(`(() => {
-    document.getElementById('licenseCode').value='tietieguaibao';
+    document.getElementById('licenseCode').value=${JSON.stringify(process.env.ARIA_QA_TRIAL_CODE)};
     document.getElementById('redeemCode').click();
   })()`);
   await ready(a,b,1,true);

@@ -1074,7 +1074,7 @@ ipcMain.handle('cuddle-redeem-code', async (event, rawCode) => {
   if (!isSettingsSender(event)) throw new Error('只能从设置窗口兑换验证码');
   if (!cuddleCredential || cuddleCredential.pairComplete !== true) throw new Error('请先完成两台设备的配对');
   const code = String(rawCode || '').trim();
-  if (code.length < 8 || code.length > 128) throw new Error('请输入有效的验证码');
+  if (code.length < 7 || code.length > 128) throw new Error('请输入有效的验证码');
   const result = await relayPost(cuddleCredential.relayUrl, '/v1/license/redeem', {
     pairId: cuddleCredential.pairId,
     deviceToken: cuddleCredential.deviceToken,

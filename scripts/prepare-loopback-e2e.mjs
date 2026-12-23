@@ -25,10 +25,14 @@ patch('main.js',[
 patch('preload.js',[["    url.protocol = 'wss:';",
  `    url.protocol = url.origin === '${relay}' ? 'ws:' : 'wss:';`]]);
 patch('renderer/index.html',[['connect-src wss://aria-cuddle-relay.xiexy2hi.workers.dev;',`connect-src ${ws};`]]);
+const fixtureCode=process.env.ARIA_QA_TRIAL_CODE;
+if(!/^qa[a-z0-9]{5,30}$/.test(fixtureCode||'')) throw Error('Missing isolated synthetic fixture');
 fs.writeFileSync('cloudflare/wrangler-e2e.toml',`name = "aria-cuddle-loopback-e2e"
 main = "worker.mjs"
 compatibility_date = "2026-12-08"
 workers_dev = false
+[vars]
+TRIAL_UNLOCK_CODE = "${fixtureCode}"
 [[durable_objects.bindings]]
 name = "PAIR_HUB"
 class_name = "PairHub"

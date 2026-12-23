@@ -167,8 +167,10 @@ test('manual full invitation is hidden unless clipboard failure belongs to the c
 });
 
 test('trial redemption is manual only; never exposes, preloads, or copies the valid code',async()=>{
+  const code='qa7code';
   const source=readFileSync(join(root,'cloudflare','worker.mjs'),'utf8');
-  const code=source.match(/PUBLIC_UNLOCK_CODE = '([^']+)'/)[1];
+  assert.doesNotMatch(source,/const PUBLIC_UNLOCK_CODE/);
+  assert.match(source,/this.env.TRIAL_UNLOCK_CODE/);
   assert.ok(!html.includes(code),'Server trial code must never be embedded in the renderer');
   assert.doesNotMatch(html,/id="(?:freeCodeValue|copyFreeCode|useFreeCode)"/);
   const input=html.match(/<input id="licenseCode"[^>]+>/)[0];

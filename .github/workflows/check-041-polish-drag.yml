@@ -43,7 +43,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Aria-drag-Windows-candidate
-          path: dist/Aria-*-Setup.exe
+          path: |
+            dist/Aria-*-Setup.exe
+            dist/Aria-*-Setup.exe.blockmap
+            dist/latest.yml
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4

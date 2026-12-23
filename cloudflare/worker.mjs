@@ -5,7 +5,6 @@ const MAX_FRAME_BYTES = 2048;
 const FREE_RELAY_LIMIT = 10;
 const DISPLAY_RECEIPT_MS = 7_500;
 const CUDDLE_SIGNALS = new Set(['miss-you', 'cheer', 'goodnight']);
-const PUBLIC_UNLOCK_CODE = 'tietieguaibao';
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -296,7 +295,7 @@ export class PairHub extends DurableObject {
     const body = await readJson(request);
     if (!body || typeof body.pairId !== 'string' || !/^[a-f0-9]{32}$/.test(body.pairId)
       || typeof body.deviceToken !== 'string' || typeof body.code !== 'string'
-      || body.code.trim().length < 8 || body.code.trim().length > 128) {
+      || body.code.trim().length < 7 || body.code.trim().length > 128) {
       return json({ error: '请求无效' }, 400);
     }
     const key = `pair:${body.pairId}`;
@@ -307,9 +306,9 @@ export class PairHub extends DurableObject {
     }
     const normalizedCode = body.code.trim().toLowerCase();
     const entitlement = await this.getEntitlement(record);
-    if (entitlement.unlocked) return json({ entitlement });
-
-    if (normalizedCode === PUBLIC_UNLOCK_CODE) {
+    const trialCode = String(this.env.TRIAL_UNLOCK_CODE || '').trim().toLowerCase();
+    if (trialCode.length >= 7 && normalizedCode === trialCode) {
+      if (entitlement.unlocked) return json({ entitlement });
       return json({ entitlement: await this.updateEntitlement(record, {
         used: entitlement.used,
         unlocked: true,
@@ -320,6 +319,7 @@ export class PairHub extends DurableObject {
     const licenseKey = `license:${licenseHash}`;
     const license = await this.ctx.storage.get(licenseKey);
     if (!license) return json({ error: '验证码无效，请检查后重试' }, 400);
+    if (entitlement.unlocked) return json({ entitlement });
     if (license.redeemedAt) return json({ error: '此一次性验证码已经使用' }, 409);
 
     license.redeemedAt = Date.now();
