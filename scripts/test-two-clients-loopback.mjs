@@ -552,10 +552,30 @@ try {
   // replace a still-valid invite; repeated copying never reissues it.
   await a.eval("document.getElementById('moreSettings').open=true;document.getElementById('pairManagement').open=true");
   await click(a,'unlinkCuddle');
-  await until(()=>a.eval("state.relay.paired===false"),'Cancel old invitation failed');
+  // clearCuddleCredential publishes an unpaired notification before its
+  // IPC invocation resolves. Wait for the renderer's own busy/finally
+  // transition as a real user would; a disabled DOM .click() is a no-op.
+  const inviteUi = () => a.eval(`(() => {
+    const button=document.getElementById('createInvite');
+    const relay=state.relay || {};
+    return {busy:pairingBusy,paired:relay.paired,pairState:relay.pairState,
+      disabled:button.disabled,visible:!button.closest('[hidden]')&&button.getBoundingClientRect().height>0,
+      panel:pairOption,hasInvite:!!relay.inviteText,hasInput:!!document.getElementById('inviteOut').value,
+      status:document.getElementById('cuddleStatus').textContent};
+  })()`);
+  async function waitInviteUI(predicate,label) {
+    let latest;
+    try {return await until(async()=>{latest=await inviteUi();return predicate(latest)&&latest;},label);}
+    catch(error){throw Error(error.message+' | '+JSON.stringify(latest));}
+  }
+  await waitInviteUI(s=>s.paired===false&&!s.busy&&!s.disabled&&s.visible&&!s.hasInvite&&!s.hasInput,
+    'Cancel old invitation did not settle to enabled copy control');
   await a.eval("document.getElementById('pairManagement').open=false;document.getElementById('moreSettings').open=false");
+  await waitInviteUI(s=>s.paired===false&&!s.busy&&!s.disabled&&s.visible,'New copy invitation control unavailable');
   await click(a,'createInvite');
-  const invite=await until(async()=>{const v=await value(a,'inviteOut');return v&&v!==old?v:false;},'New invitation after deliberate cancel');
+  await waitInviteUI(s=>s.pairState==='pending'&&!s.busy&&s.hasInvite&&s.hasInput,'New invitation after deliberate cancel');
+  const invite=await value(a,'inviteOut');
+  assert.notEqual(invite,old,'Cancel and recreate must invalidate the old invitation');
   await waitText(a,'cuddleStatus','已复制');assert.equal(isolatedWindowsClipboard(),invite);
   await clickPhone(pb);
   await assertPhoneAccessible(pb,false,'Recipient phone labels did not expand',true);
