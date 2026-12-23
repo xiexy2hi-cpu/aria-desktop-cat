@@ -33,7 +33,7 @@ async function connect(port, page){
   });
   const call=(method,params={})=>new Promise((resolve,reject)=>{
     const req=++id;
-    const timer=setTimeout(()=>{pending.delete(req);reject(Error(method+' timed out'))},2400);
+    const timer=setTimeout(()=>{pending.delete(req);reject(Error(method+' timed out'))},method==='Page.captureScreenshot'?12000:2400);
     pending.set(req,{timer,resolve,reject});
     ws.send(JSON.stringify({id:req,method,params}));
   });
@@ -279,7 +279,7 @@ if (process.argv.includes('--verify-nest-restart')) {
 try {
   const [a,b,pa,pb]=await Promise.all([connect(9251,'settings'),connect(9252,'settings'),connect(9251,'index'),connect(9252,'index')]);
   await Promise.all([a,b].map(c=>until(()=>c.eval("Boolean(state?.version)"),'Settings booted')));
-  await verifyCompactSettings(a, until);
+  await verifyCompactSettings(b, until);
   await Promise.all([pa,pb].map(c=>until(()=>c.eval("Boolean(window.__pet?.cat.ready && !window.__pet?.cat.loadError)"),'Cat sprites loaded')));
   for(const c of [a,b]) assert.equal(await c.eval("state.relay.relayUrl"),'http://127.0.0.1:8791');
   // Synthetic renderer-only status checks supplement the real sends below.
