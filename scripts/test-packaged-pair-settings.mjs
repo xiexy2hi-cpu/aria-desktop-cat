@@ -27,21 +27,27 @@ try {
     });
     s.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{returnByValue:true,expression:`(() => {
       const q = id=>document.getElementById(id);
-      const visible = id=>q(id).getBoundingClientRect().height>0;
+      const visible = id=>q(id).getBoundingClientRect().height>0 && !q(id).closest('[hidden],details:not([open])');
       const baseline=visible('invitePanel')&&!visible('joinPanel');
       q('chooseJoin').click();
       const join=visible('joinPanel')&&!visible('invitePanel')&&document.activeElement===q('inviteIn');
       q('chooseInvite').click();
       const invite=visible('invitePanel')&&!visible('joinPanel');
       // Fixture only: the relay transition is separately exercised against actual Worker handlers.
-      state={...state,relay:{paired:true,pairState:'paired',status:'connected',peerOnline:true}};
+      state={...state,relay:{paired:true,pairState:'paired',status:'connected',peerOnline:true,
+        entitlementKnown:true,trialUsed:2,trialLimit:10,trialRemaining:8,unlocked:false}};
       render();
-      const paired=visible('pairRoster')&&!visible('pairActions')&&!q('testCuddle').disabled;
+      const paired=visible('pairRoster')&&!visible('pairActions')&&!q('testCuddle').disabled
+        && q('pairAllowance').textContent.includes('还可贴贴 8 次')
+        && !visible('relayUrl') && !q('relayAdvanced').hidden;
+      q('relayAdvanced').open=true;
+      const unlock=visible('licenseCode')&&!visible('relayUrl');
+      q('relayAdvanced').open=false;
       state.relay={...state.relay,peerOnline:false}; render();
       const offline=q('testCuddle').disabled;
-      return {baseline,join,invite,paired,offline};
+      return {baseline,join,invite,paired,unlock,offline};
     })()`}}));
   });
-  assert.deepEqual(r,{baseline:true,join:true,invite:true,paired:true,offline:true});
+  assert.deepEqual(r,{baseline:true,join:true,invite:true,paired:true,unlock:true,offline:true});
   console.log(JSON.stringify(r));
 } finally {s.close();}

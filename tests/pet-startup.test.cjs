@@ -108,9 +108,10 @@ test('refreshing a pending invite replaces the shown code without requiring a de
 
 test('pairing status sits directly under the invitation and copying leaves that status visible', async () => {
   const settings = readFileSync(join(root, 'renderer', 'settings.html'), 'utf8');
-  assert.match(settings, /<label for="inviteOut">配对码与完整邀请<\/label>/);
-  assert.match(settings, /请完整复制下方邀请[^<]+无需删除任何文字/);
-  assert.match(settings, /<textarea id="inviteOut"[^>]*><\/textarea>\s*(?:<\/div>\s*)?<div [^>]*id="cuddleStatus"/);
+  assert.match(settings, /<output id="inviteCodeOnly" aria-label="配对码"><\/output>/);
+  assert.match(settings, /请完整复制，无需删除任何文字/);
+  assert.match(settings, /id="inviteCodeOnly"[\s\S]+?<\/div>\s*<\/div>\s*<\/div>\s*<div [^>]*id="cuddleStatus"/);
+  assert.match(settings, /<details id="manualInvite" hidden>[\s\S]+?id="inviteOut"/);
 
   const invite = 'Aria贴贴配对\nhttps://test.workers.dev\n123456 789ABC DEFGHJ KMNPQR ST';
   const nodes = {

@@ -38,6 +38,8 @@ jobs:
           } finally {
             if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
           }
+          node scripts/test-packaged-shortcut.mjs (Join-Path $install 'Aria.exe') 9261
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged desktop shortcut regression failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: Aria-drag-Windows-candidate

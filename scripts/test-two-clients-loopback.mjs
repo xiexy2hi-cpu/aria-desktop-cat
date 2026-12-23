@@ -224,6 +224,56 @@ async function clickPhone(p) {
   await p.call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,buttons:1,button:'left',clickCount:1});
   await p.call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,buttons:0,button:'left',clickCount:1});
 }
+// Cold-start invitation controls must be available without a nest, remain
+// available beside an empty bed, and not obstruct the sprite or each other.
+async function assertPhoneAccessible(p, nestExpected, label) {
+  await until(()=>p.eval(`(() => {
+    const phone=document.getElementById('pair-phone');
+    const join=document.querySelector('#desktop-pair-controls [data-part="open"]');
+    const bed=document.getElementById('desktop-nest');
+    if (bed.hidden===${nestExpected} || phone.hidden || join.hidden || phone.disabled) return false;
+    const rect=el=>el.getBoundingClientRect();
+    const visible=el=>{
+      const r=rect(el), css=getComputedStyle(el);
+      return r.width>0 && r.height>0 && r.left>=0 && r.right<=innerWidth
+        && r.top>=0 && r.bottom<=innerHeight && css.visibility==='visible'
+        && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    };
+    if (!visible(phone) || !visible(join)) return false;
+    const cat=__pet.cat,quad=cat.quad;
+    const w=quad.geometry.parameters.width/2,h=quad.geometry.parameters.height/2;
+    const pts=[];
+    for(const x of [-w,w])for(const y of [-h,h]){
+      const v=cat.root.position.clone().set(x,y,0).applyMatrix4(quad.matrixWorld).project(__pet.camera);
+      pts.push({x:(v.x+1)*innerWidth/2,y:(1-v.y)*innerHeight/2});
+    }
+    const sprite={left:Math.min(...pts.map(v=>v.x)),right:Math.max(...pts.map(v=>v.x)),
+      top:Math.min(...pts.map(v=>v.y)),bottom:Math.max(...pts.map(v=>v.y))};
+    const overlaps=(a,b)=>a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top;
+    const a=rect(phone),b=rect(join), obstacles=[sprite,...(bed.hidden?[]:[rect(bed)])];
+    return !overlaps(a,b) && obstacles.every(o=>!overlaps(a,o)&&!overlaps(b,o));
+  })()`),label);
+}
+async function captureBeforeNest(p) {
+  await p.call('Emulation.setDefaultBackgroundColorOverride',{color:{r:249,g:242,b:236,a:1}});
+  const clip=await p.eval(`(() => {
+    const cat=__pet.cat,quad=cat.quad,w=quad.geometry.parameters.width/2,h=quad.geometry.parameters.height/2;
+    const pts=[];
+    for(const x of [-w,w])for(const y of [-h,h]){
+      const v=cat.root.position.clone().set(x,y,0).applyMatrix4(quad.matrixWorld).project(__pet.camera);
+      pts.push({x:(v.x+1)*innerWidth/2,y:(1-v.y)*innerHeight/2});
+    }
+    const r=[...document.querySelectorAll('#pair-phone,#pair-phone-speech,#desktop-pair-controls [data-part="open"]')]
+      .filter(el=>!el.hidden).map(el=>el.getBoundingClientRect());
+    const left=Math.max(0,Math.floor(Math.min(...r.map(v=>v.left),...pts.map(v=>v.x))-16));
+    const top=Math.max(0,Math.floor(Math.min(...r.map(v=>v.top),...pts.map(v=>v.y))-16));
+    const right=Math.min(innerWidth,Math.ceil(Math.max(...r.map(v=>v.right),...pts.map(v=>v.x))+16));
+    const bottom=Math.min(innerHeight,Math.ceil(Math.max(...r.map(v=>v.bottom),...pts.map(v=>v.y))+16));
+    return {x:left,y:top,width:right-left,height:bottom-top,scale:1};
+  })()`);
+  const shot=await p.call('Page.captureScreenshot',{format:'png',clip});
+  writeFileSync('aria-phone-before-nest.png',Buffer.from(shot.data,'base64'));
+}
 // Validate the *actual rendered* rectangles, not merely visible text.
 async function assertBubbleAvoidance(p, ids) {
   await until(()=>p.eval(`(() => {
@@ -282,6 +332,17 @@ try {
   await verifyCompactSettings(b, until);
   await Promise.all([pa,pb].map(c=>until(()=>c.eval("Boolean(window.__pet?.cat.ready && !window.__pet?.cat.loadError)"),'Cat sprites loaded')));
   for(const c of [a,b]) assert.equal(await c.eval("state.relay.relayUrl"),'http://127.0.0.1:8791');
+  // Real invitation before ever creating a nest. Stop autonomous walking
+  // without moving the sprite so evidence shows the actual initial location.
+  await pa.eval("__pet.brain.tonightAwake=true; __pet.brain.setState('sit',120)");
+  await assertPhoneAccessible(pa,false,'Fresh A did not expose the desktop phone without a nest');
+  await assertPhoneAccessible(pb,false,'Fresh B did not expose the desktop invite controls without a nest');
+  await clickPhone(pa);
+  await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
+  const old=await until(()=>value(a,'inviteOut'),'First invitation before any nest');
+  if (isolatedWindowsClipboard() !== old) throw Error('Cold-start phone did not copy the entire invitation');
+  await assertBubbleAvoidance(pa,['pair-phone-speech']);
+  await captureBeforeNest(pa);
   // Synthetic renderer-only status checks supplement the real sends below.
   // This verifies visible, readable, nonblocking feedback even for a legacy status.
   for(const [status,label] of [
@@ -307,8 +368,8 @@ try {
   })()`),'Telephone did not sit by the nest');
   await clickPhone(pa);
   await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
-  const old=await until(()=>value(a,'inviteOut'),'First invitation from desktop phone');
-  if (isolatedWindowsClipboard() !== old) throw Error('Desktop phone did not copy the entire invitation');
+  if (isolatedWindowsClipboard() !== old || await value(a,'inviteOut') !== old)
+    throw Error('Docking changed the valid cold-start invitation');
   await clickPhone(pa);
   await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
   if (isolatedWindowsClipboard() !== old || await value(a,'inviteOut') !== old) throw Error('Repeated click changed a valid invitation');
@@ -330,8 +391,16 @@ try {
   const shot=await pa.call('Page.captureScreenshot',{format:'png',clip});
   writeFileSync('aria-phone-invite-ui.png',Buffer.from(shot.data,'base64'));
   await pa.eval("__pet.cmd({cmd:'cuddle-result',value:{status:'unknown-test-state'}})");
+  await assertPhoneAccessible(pa,true,'Occupied nest phone was obstructed');
+  await moveNestOccupant(pa,false);
+  await assertPhoneAccessible(pa,true,'Phone disappeared or was obstructed when the cat left its bed');
   await a.eval("window.pet.setSetting('resetNest',true)");
   await until(()=>pa.eval("document.getElementById('desktop-nest').hidden"),'Nest did not reset after telephone test');
+  await assertPhoneAccessible(pa,false,'Phone disappeared after resetting nest');
+  await clickPhone(pa);
+  await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
+  if (isolatedWindowsClipboard() !== old || await value(a,'inviteOut') !== old)
+    throw Error('Resetting the nest changed the valid invitation');
   await click(a,'chooseInvite');
   await until(()=>a.eval("!document.getElementById('createInvite').disabled"),'Refresh invitation available');
   await click(a,'createInvite');
@@ -471,6 +540,25 @@ try {
     },'Peer did not render signal '+key);
     await Promise.all([usage(a,count),usage(b,count)]);
     signals.push({key,frame,used:count});
+  }
+  // Capture the paired state after real confirmed deliveries, before closing B.
+  // Settings are shown by a real BrowserWindow; check the simplified fields.
+  await until(()=>b.eval(`(() => {
+    const visible=id=>{const el=document.getElementById(id);return !!el&&!el.closest('[hidden],details:not([open])')&&el.getBoundingClientRect().height>0;};
+    return visible('pairRoster')&&visible('pairAllowance')&&!visible('relayUrl')&&
+      document.getElementById('pairPeerStatus').textContent==='在线'&&state.relay.trialUsed===4;
+  })()`),'Paired settings lack essential status or expose the technical URL');
+  await b.call('Page.bringToFront');
+  await sleep(500);
+  try {
+    const shot=await b.call('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false});
+    writeFileSync('aria-settings-paired.png',Buffer.from(shot.data,'base64'));
+  } catch (err) {
+    console.warn('CDP paired screenshot unavailable; falling back to Windows capture',err.message);
+    const {x,y,w,h,dpr}=await b.eval('({x:screenX,y:screenY,w:outerWidth,h:outerHeight,dpr:devicePixelRatio})');
+    const [sx,sy,sw,sh]=[x,y,w,h].map(n=>Math.round(n*dpr));
+    const capture=`Add-Type -AssemblyName System.Drawing; $bmp=New-Object System.Drawing.Bitmap(${sw},${sh}); $g=[System.Drawing.Graphics]::FromImage($bmp); try { $g.CopyFromScreen(${sx},${sy},0,0,$bmp.Size); $bmp.Save('aria-settings-paired.png',[System.Drawing.Imaging.ImageFormat]::Png) } finally { $g.Dispose(); $bmp.Dispose() }`;
+    execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',capture],{timeout:10000});
   }
   await pb.eval('window.pet.quit(); true').catch(()=>{});
   await until(()=>a.eval("state.relay.status==='connected' && !state.relay.peerOnline"),'A detects B closed');

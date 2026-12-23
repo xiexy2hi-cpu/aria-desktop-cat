@@ -23,8 +23,12 @@ let fullscreenTimer = null;
 const ARIA_ICON = path.join(__dirname, 'assets', 'aria-avatar.png');
 const LOGIN_LAUNCH_ARGS = ['--aria-background'];
 const ISOLATED_TEST_FLAG = '--aria-pair-test';
+const OPEN_SETTINGS_FLAG = '--aria-open-settings';
 function isBackgroundLaunch(args) {
-  return args.includes(LOGIN_LAUNCH_ARGS[0]) || args.includes('--updated') || args.includes(ISOLATED_TEST_FLAG);
+  // Automatic startup and updater relaunch are always silent. Isolated QA
+  // remains silent unless the user deliberately opens its desktop shortcut.
+  return args.includes(LOGIN_LAUNCH_ARGS[0]) || args.includes('--updated') ||
+    (args.includes(ISOLATED_TEST_FLAG) && !args.includes(OPEN_SETTINGS_FLAG));
 }
 
 const DEFAULT_CUDDLE_RELAY_URL = 'https://aria-cuddle-relay.xiexy2hi.workers.dev';
@@ -656,6 +660,7 @@ let settingsWin = null;
 
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) {
+    if (settingsWin.isMinimized()) settingsWin.restore();
     if (settingsWin.isVisible()) settingsWin.focus();
     return;
   }
@@ -1119,8 +1124,11 @@ ipcMain.on('quit', () => {
   app.quit();
 });
 
+let pendingSettingsLaunch = false;
 app.on('second-instance', (_event, args) => {
-  if (app.isReady() && !isBackgroundLaunch(args)) openSettings();
+  if (isBackgroundLaunch(args)) return;
+  if (app.isReady()) openSettings();
+  else pendingSettingsLaunch = true;
 });
 
 app.whenReady().then(() => {
@@ -1144,7 +1152,9 @@ app.whenReady().then(() => {
   setupUpdater();
 
   // 双击桌面或开始菜单快捷方式会打开设置；开机自启和更新重启不打扰。
-  if (process.env.ARIA_DEBUG_SETTINGS || (app.isPackaged && !isBackgroundLaunch(process.argv))) {
+  if (pendingSettingsLaunch || process.env.ARIA_DEBUG_SETTINGS ||
+      (app.isPackaged && !isBackgroundLaunch(process.argv))) {
+    pendingSettingsLaunch = false;
     openSettings();
   }
 });

@@ -98,3 +98,36 @@ test('the visible desktop test uses the existing free request and rejects other 
   send(x.settings);
   assert.equal(JSON.stringify(x.c.sent),'[[true],[true]]');
 });
+
+test('initial invite state retries transient IPC errors without guessing or relying on a nest', async ()=>{
+  const read=startCode.match(/async function readDesktopInviteState\(\) \{[\s\S]*?\n\}\nreadDesktopInviteState\(\);/);
+  assert.ok(read);
+  let attempts=0;
+  const seen=[];
+  const c=vm.createContext({
+    desktopPairKnown:false,
+    window:{pet:{getDesktopInviteState:async()=>{
+      if (++attempts===1) throw new Error('startup IPC not ready');
+      return {paired:false};
+    }}},
+    setTimeout:fn=>fn(),
+    setDesktopInviteState:value=>{seen.push(value);c.desktopPairKnown=true;},
+  });
+  await vm.runInContext(read[0],c);
+  assert.equal(attempts,2);
+  assert.deepEqual(seen,[{paired:false}]);
+});
+test('a newer paired-state push wins over a slower initial desktop state reply', async ()=>{
+  const read=startCode.match(/async function readDesktopInviteState\(\) \{[\s\S]*?\n\}\nreadDesktopInviteState\(\);/);
+  let complete;
+  const c=vm.createContext({
+    desktopPairKnown:false,
+    window:{pet:{getDesktopInviteState:()=>new Promise(resolve=>{complete=resolve;})}},
+    setTimeout:fn=>fn(),
+    setDesktopInviteState:()=>assert.fail('stale initial result must not replace the push'),
+  });
+  const pending=vm.runInContext(read[0],c);
+  c.desktopPairKnown=true;
+  complete({paired:false});
+  await pending;
+});

@@ -10,8 +10,8 @@ export async function verifyCompactSettings(c, until) {
     return { version:state.version, autoStart:el('openAtLogin').checked,
       common:['openAtLogin','mute','show','hide'].every(id=>visible(el(id).closest('label')||el(id))),
       size:visible(document.querySelector('[data-scale]')), pair:visible(el('pairActions')),
-      moreClosed:!!more&&!more.open, relayClosed:!!relay&&!relay.open,
-      advancedHidden:!visible(el('relayUrl'))&&!visible(el('resetNest')),
+      moreClosed:!!more&&!more.open, relayClosed:!!relay&&!relay.open&&relay.hidden,
+      advancedHidden:!visible(el('relayUrl'))&&!visible(el('resetNest'))&&!visible(el('manualInvite')),
       hasNoHorizontalScroll:document.documentElement.scrollWidth<=innerWidth+1 };
   })()`);
   let latest;
@@ -34,9 +34,9 @@ export async function verifyCompactSettings(c, until) {
 
   await c.eval("document.querySelector('#moreSettings > summary').click()");
   await until(()=>c.eval("document.getElementById('moreSettings').open && document.getElementById('resetNest').getClientRects().length>0"),'Collapsed common advanced controls inaccessible');
-  await c.eval("document.querySelector('#moreSettings > summary').click()");
-  await c.eval("document.querySelector('#relayAdvanced > summary').click()");
-  await until(()=>c.eval("document.getElementById('relayAdvanced').open && document.getElementById('relayUrl').getClientRects().length>0 && document.getElementById('licenseCode').getClientRects().length>0"),'Advanced relay or unlock controls inaccessible');
-  await c.eval("document.querySelector('#relayAdvanced > summary').click()");
-  console.log('Compact settings: defaults, common controls, both expandable sections and opt-out toggle verified');
+  await until(()=>c.eval("!!document.getElementById('relayUrl').closest('details:not([open])')"),'Technical address appeared in common advanced settings');
+  await c.eval("document.querySelector('#networkAdvanced > summary').click()");
+  await until(()=>c.eval("document.getElementById('networkAdvanced').open && document.getElementById('relayUrl').getBoundingClientRect().height>0"),'Connection Diagnostics does not expose the expert relay override');
+  await c.eval("document.querySelector('#networkAdvanced > summary').click(); document.querySelector('#moreSettings > summary').click()");
+  console.log('Settings: defaults, direct controls, collapsed network diagnostics and opt-out toggle verified');
 }

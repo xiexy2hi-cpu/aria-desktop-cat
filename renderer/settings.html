@@ -20,7 +20,7 @@
     margin: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    padding: 16px 18px 16px;
+    padding: 16px 18px;
     background: var(--bg);
     color: var(--text);
     font: 14px/1.48 "Microsoft YaHei", "Segoe UI", sans-serif;
@@ -29,8 +29,8 @@
   header { display: flex; align-items: center; gap: 11px; margin: 0 0 14px; }
   header img { width: 46px; height: 46px; object-fit: contain; flex: 0 0 auto; }
   header h1 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: .2px; }
-  header .ver { display:block; color: var(--dim); font-size: 11px; user-select: text; }
-  .heading { margin: 0 0 7px 3px; color: var(--accent); font-size: 12px; font-weight: 600; letter-spacing: .12px; }
+  header .ver { display:block; color: var(--dim); font-size: 12px; user-select: text; }
+  .heading { margin: 0 0 7px 3px; color: var(--accent); font-size: 14px; font-weight: 650; letter-spacing: .12px; }
   .card {
     background: var(--card);
     border: 1px solid var(--line);
@@ -43,7 +43,7 @@
   .row:last-child { border-bottom: 0; }
   .row > div:first-child { min-width: 0; }
   .row .label { font-size: 14px; font-weight: 600; }
-  .hint, .row .hint { color: var(--dim); font-size: 12px; line-height: 1.45; margin-top: 3px; overflow-wrap: anywhere; }
+  .hint, .row .hint { color: var(--dim); font-size: 13px; line-height: 1.5; margin-top: 4px; overflow-wrap: anywhere; }
   p.hint { margin: 7px 0; }
   .right { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
   .switch { position: relative; width: 42px; height: 24px; flex: 0 0 auto; cursor: pointer; }
@@ -55,9 +55,9 @@
   .switch input:disabled + span { opacity: .45; }
   .switch input:focus-visible + span, button:focus-visible, summary:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #ad765b; outline-offset: 2px; }
   .seg { display: flex; align-items: center; gap: 2px; background: #f2e8e0; border-radius: 9px; padding: 3px; }
-  .seg button { border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 7px; cursor: pointer; }
+  .seg button { border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 14px; padding: 6px 10px; border-radius: 7px; cursor: pointer; }
   .seg button.on { background: var(--card); color: var(--accent); font-weight: 650; box-shadow: 0 1px 3px #73472417; }
-  .btn { border: 1px solid var(--line); background: #fbf5ef; color: var(--text); font: inherit; font-size: 12px; padding: 6px 11px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+  .btn { border: 1px solid var(--line); background: #fbf5ef; color: var(--text); font: inherit; font-size: 14px; padding: 7px 12px; min-height: 34px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
   .btn:hover:not(:disabled) { background: #f4e4d8; }
   .btn.accent { background: var(--accent); color: #fffdf9; border-color: transparent; font-weight: 600; }
   .btn.accent:hover:not(:disabled) { filter: brightness(1.08); }
@@ -65,40 +65,52 @@
   .btn.quiet { background: transparent; border: 0; color: var(--dim); padding: 5px 2px; }
   .relay-form { padding: 9px 0 8px; }
   #pairActions button { flex: 1; }
-  .relay-form label { display: block; margin: 8px 0 4px; font-size: 12px; font-weight: 600; }
+  .relay-form label { display: block; margin: 10px 0 5px; font-size: 14px; font-weight: 600; }
   .relay-form input[type="url"], .relay-form textarea, .license-line input {
     width: 100%; border: 1px solid var(--line); border-radius: 8px;
     background: #fffefa; color: var(--text); padding: 8px 9px;
-    font: 12px/1.45 "Segoe UI", sans-serif; user-select: text; resize: vertical;
+    font: 14px/1.45 "Segoe UI", "Microsoft YaHei", sans-serif; user-select: text; resize: vertical;
   }
   .relay-form textarea { min-height: 52px; }
+  #invitePanel, #joinPanel { margin-top: 10px; }
+  #createInvite, #joinInvite { width: 100%; }
+  #joinInvite { margin-top: 6px; }
+  #inviteCodeCard { margin: 10px 0 0; border: 1px solid var(--line); border-radius: 10px; background: #fbf6ee; padding: 11px 12px; }
+  #inviteCodeCard .label { font-weight: 650; }
+  #inviteCodeOnly { display: block; margin: 5px 0 0; font: 15px/1.5 "Segoe UI", sans-serif; font-weight: 600; letter-spacing: .8px; overflow-wrap: anywhere; user-select: text; }
+  #manualInvite { margin-top: 8px; }
+  #manualInvite summary, #networkAdvanced summary { font-size: 13px; }
   .relay-actions, .license-line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .license-line input { min-width: 0; flex: 1; }
-  .relay-status { margin: 7px 0 5px; color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
-  .pair-roster { margin: 6px 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; background: #fffaf3; }
-  .pair-roster h3 { font-size: 13px; margin: 0 0 4px; }
-  .pair-roster ul { list-style: none; padding: 0; margin: 0 0 5px; }
-  .pair-roster li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+  .relay-status { margin: 10px 0 4px; color: var(--text); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+  .relay-status:empty, #pairAllowance:empty, .license-status:empty { display: none; }
+  .pair-roster { margin: 8px 0 4px; font-size: 14px; }
+  .pair-roster ul { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; list-style: none; padding: 0; margin: 0 0 9px; }
+  .pair-roster li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; padding: 8px 10px; background: #fbf6ee; border: 1px solid var(--line); border-radius: 10px; }
   .pair-roster li span:last-child { color: var(--dim); }
   .pair-roster li span[data-online="true"] { color: var(--good); font-weight: 600; }
+  .pair-roster li span:last-child::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
   [hidden] { display: none !important; }
   #testCuddleStatus:not(:empty), #signalStatus:not(:empty) { margin: 5px 0 0; }
   #copyActions { margin-top: 6px; }
   #unlinkActions { margin-top: 6px; text-align: right; }
   #signalPanel, #relayAdvanced { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 7px; }
   #signalPanel .relay-actions { margin-top: 7px; }
-  .license-status { margin-top: 6px; color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
-  details > summary { cursor: pointer; color: var(--dim); font-size: 13px; font-weight: 600; padding: 3px 0; }
+  .license-status { margin-top: 6px; color: var(--dim); font-size: 14px; overflow-wrap: anywhere; }
+  details > summary { cursor: pointer; color: var(--dim); font-size: 14px; font-weight: 600; padding: 7px 0; }
   details > summary:hover { color: var(--accent); }
   details[open] > summary { color: var(--text); margin-bottom: 5px; }
   #moreSettings { padding: 8px 13px; }
   #updateBadge { font-weight: 500; color: var(--accent); }
-  #pairAllowance { color: var(--dim); font-size: 12px; margin: 5px 0 8px; }
+  #pairAllowance { color: var(--accent); font-size: 14px; font-weight: 600; margin: 5px 0 9px; }
+  #networkAdvanced { border-top: 1px solid var(--line); }
+  #networkAdvanced .relay-form { padding-top: 0; }
+  #signalPanel .relay-actions button { flex: 1; }
   footer { display: flex; justify-content: space-between; align-items: center; margin: 9px 2px 0; }
-  footer .tip { color: var(--dim); font-size: 11px; }
+  footer .tip { color: var(--dim); font-size: 12px; }
   @media (prefers-reduced-motion: reduce) { .switch span, .switch span::after { transition: none; } }
 
-  #invitePanel:not([data-active="true"]) label[for="inviteOut"] { display: none; }
+
 </style>
 </head>
 <body>
@@ -125,7 +137,7 @@
       <label class="switch"><input type="checkbox" id="mute" aria-label="静音" /><span></span></label>
     </div>
     <div class="row">
-      <div><div class="label">开机自动启动</div><div class="hint" id="loginHint">登录 Windows 时自动陪伴</div></div>
+      <div><div class="label">开机自动启动</div><div class="hint" id="loginHint" hidden></div></div>
       <label class="switch"><input type="checkbox" id="openAtLogin" aria-label="开机自动启动" checked /><span></span></label>
     </div>
     <div class="row">
@@ -137,40 +149,46 @@
     </div>
   </section>
 
-  <h2 class="heading">贴贴伙伴</h2>
-  <section class="card" aria-label="贴贴伙伴">
+  <h2 class="heading">贴贴</h2>
+  <section class="card" aria-label="贴贴">
     <div class="row" id="syncRow">
-      <div><div class="label">贴贴互动</div><div class="hint">摸摸 Aria，TA 的小猫也会收到心意。夜间无声。</div></div>
+      <div class="label">贴贴互动</div>
       <label class="switch"><input type="checkbox" id="syncCuddles" aria-label="贴贴互动" /><span></span></label>
     </div>
     <div class="relay-form">
       <div id="pairActions" class="seg" aria-label="选择配对方式">
         <button type="button" id="chooseInvite" class="on" aria-pressed="true">邀请 TA</button>
-        <button type="button" id="chooseJoin" aria-pressed="false">我有邀请码</button>
+        <button type="button" id="chooseJoin" aria-pressed="false">接住邀请</button>
       </div>
       <div id="joinPanel" hidden>
         <label for="inviteIn">粘贴 TA 发来的完整邀请</label>
-        <textarea id="inviteIn" rows="3" placeholder="原样粘贴完整邀请，无需删除任何文字"></textarea>
-        <div class="hint">只有配对码也可以；默认使用官方中继。</div>
+        <textarea id="inviteIn" rows="2" placeholder="完整邀请或配对码"></textarea>
         <button class="btn accent" id="joinInvite">加入配对</button>
       </div>
       <div id="invitePanel">
-        <p class="hint">发一封小小邀请，把两只猫连在一起。</p>
         <button class="btn accent" id="createInvite">生成并复制邀请</button>
-        <label for="inviteOut">配对码与完整邀请</label>
-        <div class="hint" id="inviteCopyHint" hidden>请完整复制下方邀请（含标题、中继地址和配对码），无需删除任何文字。邀请 30 分钟内有效。</div>
-        <textarea id="inviteOut" rows="3" readonly aria-describedby="inviteCopyHint" placeholder="生成后，完整邀请会显示在这里" hidden></textarea>
+        <div id="inviteCodeCard" hidden>
+          <div class="label">配对码</div>
+          <output id="inviteCodeOnly" aria-label="配对码"></output>
+          <div class="relay-actions" id="copyActions" hidden>
+            <button class="btn" id="copyInvite">复制完整邀请</button>
+            <span class="hint" id="inviteCopyStatus" aria-live="polite"></span>
+          </div>
+        </div>
       </div>
       <div class="relay-status" id="cuddleStatus" aria-live="polite"></div>
       <div id="pairAllowance" aria-live="polite"></div>
-      <section class="pair-roster" id="pairRoster" aria-labelledby="pairRosterTitle" hidden>
-        <h3 id="pairRosterTitle">你们的贴贴状态</h3>
+      <details id="manualInvite" hidden>
+        <summary>手动复制邀请</summary>
+        <label for="inviteOut">请完整复制，无需删除任何文字</label>
+        <textarea id="inviteOut" rows="3" readonly></textarea>
+      </details>
+      <section class="pair-roster" id="pairRoster" aria-label="贴贴状态" hidden>
         <ul aria-live="polite">
           <li><span>我这边</span><span id="pairLocalStatus"></span></li>
           <li><span>TA 那边</span><span id="pairPeerStatus"></span></li>
         </ul>
-        <button type="button" class="btn accent" id="testCuddle">测试贴贴</button>
-        <p class="hint">本机可免费试一次，不占用共享贴贴次数。</p>
+        <button type="button" class="btn accent" id="testCuddle">免费试贴一次</button>
         <div class="hint" id="testCuddleStatus" role="status"></div>
         <details id="signalPanel">
           <summary>在这里发暗号</summary>
@@ -179,20 +197,14 @@
             <button class="btn" type="button" data-signal-choice="cheer">✦ 加油</button>
             <button class="btn" type="button" data-signal-choice="goodnight">☾ 晚安</button>
           </div>
-          <p class="hint">双方需要新版 Aria；暗号和普通贴贴共用体验次数。</p>
+          <div class="hint">与贴贴共用次数</div>
           <div class="hint" id="signalStatus" role="status"></div>
         </details>
       </section>
-      <div class="relay-actions" id="copyActions" hidden>
-        <button class="btn" id="copyInvite">复制完整邀请</button>
-        <span class="hint" id="inviteCopyStatus" aria-live="polite"></span>
-      </div>
       <div id="unlinkActions"><button class="btn quiet" id="unlinkCuddle">解除配对</button></div>
-      <details id="relayAdvanced">
-        <summary>配对与解锁选项</summary>
-        <label for="relayUrl">中继服务地址</label>
-        <input id="relayUrl" type="url" placeholder="https://aria-cuddle-relay.xiexy2hi.workers.dev" />
-        <label for="licenseCode">免费体验与永久解锁</label>
+      <details id="relayAdvanced" hidden>
+        <summary>解锁贴贴</summary>
+        <label for="licenseCode">解锁码</label>
         <div class="license-line">
           <input id="licenseCode" type="text" autocomplete="off" spellcheck="false" placeholder="输入永久解锁码" />
           <button class="btn accent" id="redeemCode">兑换</button>
@@ -205,19 +217,19 @@
   <details id="moreSettings" class="card">
     <summary>更多设置 <span id="updateBadge" aria-live="polite"></span></summary>
     <div class="row">
-      <div><div class="label">桌面猫窝</div><div class="hint" id="nestStatus">把猫拖到屏幕边缘再松手，Aria 会在那里记住自己的小窝。</div></div>
+      <div><div class="label">桌面猫窝</div><div class="hint" id="nestStatus">拖到屏幕边缘安个窝。</div></div>
       <button class="btn" id="resetNest" disabled>移除猫窝</button>
     </div>
     <div class="row">
-      <div><div class="label">全屏时自动隐藏</div><div class="hint">退出主屏全屏后自动回来。手动隐藏的小猫不会自己回来。</div></div>
+      <div><div class="label">全屏时自动隐藏</div><div class="hint">退出全屏时自动回来。</div></div>
       <label class="switch"><input type="checkbox" id="hideWhenFullscreen" aria-label="全屏时自动隐藏" /><span></span></label>
     </div>
     <div class="row">
-      <div><div class="label">今晚熬夜一次</div><div class="hint">23:00 不进入静默，次日恢复；仅当次有效。</div></div>
+      <div><div class="label">今晚熬夜一次</div><div class="hint">仅今晚 23:00 后仍活跃。</div></div>
       <label class="switch"><input type="checkbox" id="tonight" aria-label="今晚熬夜一次" /><span></span></label>
     </div>
     <div class="row">
-      <div><div class="label">自动更新</div><div class="hint">启动后自动检查，下载完成后提示重启。</div></div>
+      <div><div class="label">自动更新</div><div class="hint">下载完成后提示重启。</div></div>
       <label class="switch"><input type="checkbox" id="autoUpdate" aria-label="自动更新" /><span></span></label>
     </div>
     <div class="row">
@@ -227,6 +239,14 @@
         <button class="btn accent" id="installUpdate" style="display: none">重启安装</button>
       </div>
     </div>
+    <details id="networkAdvanced">
+      <summary>连接诊断</summary>
+      <div class="relay-form">
+        <label for="relayUrl">中继服务地址（高级）</label>
+        <input id="relayUrl" type="url" placeholder="默认使用官方服务" />
+        <div id="relayErrorDetail" class="hint" role="status" hidden></div>
+      </div>
+    </details>
   </details>
 
   <footer>
@@ -264,12 +284,12 @@
   let signalSending = false;
   const signalNames = new Map([['miss-you', '贴贴'], ['cheer', '加油'], ['goodnight', '晚安']]);
   const testResults = {
-    sending: '正在测试…', received: '测试成功，TA 已收到。本次不扣体验次数。',
-    'not-rendered': 'TA 的桌宠未显示，本次测试机会未消耗。',
-    'peer-offline': 'TA 不在线，测试未发送。', 'local-offline': '本机未连上，测试未发送。',
+    sending: '正在测试…', received: '测试成功，TA 已收到！不扣次数。',
+    'not-rendered': 'TA 的桌宠未显示，仍可免费试贴。',
+    'peer-offline': 'TA 不在线，未发送。', 'local-offline': '网络未连接，未发送。',
     'peer-upgrade': '请让 TA 更新 Aria 后再测试。', 'test-used': '本机已用过免费测试。',
-    paused: '请先开启贴贴同步。', unpaired: '请先完成配对。', busy: '上一条贴贴还在发送，请稍后再试。',
-    forwarded: '已转发，当前版本无法确认 TA 的桌面是否显示。', unconfirmed: '没有收到确认；请检查双方是否在线并已更新。',
+    paused: '请先开启贴贴。', unpaired: '请先完成配对。', busy: '正在送出上一条，稍后再试。',
+    forwarded: '已寄出，TA 是否收到尚未确认。', unconfirmed: '没有收到回音，请确认双方在线并更新。',
   };
   function render() {
     document.querySelectorAll('[data-scale]').forEach((b) => {
@@ -277,16 +297,17 @@
     });
     $('#hideWhenFullscreen').checked = state.hideWhenFullscreen !== false;
     $('#resetNest').disabled = !state.nest;
-    $('#nestStatus').textContent = state.nest ? '小窝已保存，重开 Aria 也会记得。拖到另一侧可搬家。' : '把猫拖到屏幕边缘再松手，Aria 会在那里记住自己的小窝。';
+    $('#nestStatus').textContent = state.nest ? '拖到屏幕另一侧可搬家。' : '拖到屏幕边缘安个窝。';
     $('#openAtLogin').checked = !!state.openAtLogin;
     $('#mute').checked = !!state.mute;
     $('#tonight').checked = !!state.tonightAwake;
     $('#ver').textContent = '当前版本：v' + state.version + (state.packaged ? '' : ' · 开发模式');
-    $('#loginHint').textContent = state.isolatedTrial
-      ? '试用副本只保存偏好，不更改 Windows 启动项。'
-      : !state.packaged ? '开发模式仅保存偏好。'
-      : state.openAtLogin && state.loginItemActive === false ? 'Windows 未启用启动项，请重新开启。'
-      : '登录 Windows 时自动陪伴。';
+    const loginHint = state.isolatedTrial
+      ? '试用版不会修改系统启动项。'
+      : !state.packaged ? '开发版不会修改系统启动项。'
+      : state.openAtLogin && state.loginItemActive === false ? '启动项未启用，请重新开启。' : '';
+    $('#loginHint').textContent = loginHint;
+    $('#loginHint').hidden = !loginHint;
 
     $('#autoUpdate').checked = state.autoUpdate !== false;
     $('#syncCuddles').checked = state.syncCuddles !== false;
@@ -306,23 +327,33 @@
     document.querySelectorAll('[data-signal-choice]').forEach(button => {
       button.disabled = signalSending || testSending || !canSend;
     });
-    if (!relay.paired || invitePending) $('#signalStatus').textContent = '';
+    if (!relay.paired || invitePending) {
+      $('#signalStatus').textContent = '';
+      $('#testCuddleStatus').textContent = '';
+    }
     $('#syncRow').hidden = !relay.paired || invitePending;
     $('#syncCuddles').disabled = !relay.paired || invitePending;
     $('#createInvite').disabled = relay.paired && !invitePending;
-    $('#createInvite').textContent = invitePending ? '重新生成并复制邀请' : '生成并复制邀请';
+    $('#createInvite').textContent = invitePending ? '换码并复制邀请' : '生成并复制邀请';
+    $('#createInvite').title = invitePending ? '旧邀请将失效' : '';
     $('#joinInvite').disabled = relay.paired;
     $('#unlinkCuddle').disabled = !relay.paired;
     $('#unlinkCuddle').textContent = invitePending ? '取消邀请' : '解除配对';
     const inviteExpiry = Number(relay.inviteExpiresAt) || 0;
     const inviteActive = !!relay.inviteText && (!inviteExpiry || inviteExpiry > Date.now());
     $('#copyInvite').disabled = !inviteActive;
-    $('#invitePanel').dataset.active = String(inviteActive);
-    $('#inviteCopyHint').hidden = !inviteActive;
-    $('#inviteOut').hidden = !inviteActive;
+    $('#inviteCodeCard').hidden = !showInvite || !inviteActive;
     $('#copyActions').hidden = !showInvite || !inviteActive;
+    $('#manualInvite').hidden = !showInvite || !inviteActive;
+    if ($('#manualInvite').hidden) $('#manualInvite').open = false;
     if (relay.relayUrl && document.activeElement !== $('#relayUrl')) $('#relayUrl').value = relay.relayUrl;
+    $('#relayErrorDetail').textContent = relay.status === 'error' ? (relay.error || '连接失败') : '';
+    $('#relayErrorDetail').hidden = !$('#relayErrorDetail').textContent;
     const inviteText = inviteActive ? relay.inviteText : '';
+    // Keep the actual invite intact for clipboard/manual fallback. Show only the
+    // human-facing code; relay address stays out of the default view.
+    $('#inviteCodeOnly').textContent = inviteText.split(/\r?\n/).map(line => line.trim())
+      .find(line => /^[A-Za-z0-9_-]{20,40}$/.test(line.replace(/\s+/g, ''))) || '';
     if ($('#inviteOut').value !== inviteText) {
       $('#inviteOut').value = inviteText;
       $('#inviteCopyStatus').textContent = '';
@@ -330,24 +361,24 @@
     const expiryLabel = inviteExpiry > 0 ? new Date(inviteExpiry).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
     let relayMessage;
     if (!relay.paired) {
-      relayMessage = pairOption === 'join' ? '粘贴完整邀请即可加入。' : '未配对。生成邀请后发给对方。';
+      relayMessage = '';
     } else if (invitePending) {
       relayMessage = inviteExpiry > Date.now()
-        ? `等待对方加入，邀请有效至 ${expiryLabel}；可以重新生成并让旧邀请失效。`
-        : '邀请已过期或尚未生成，点“重新生成邀请”即可换码。';
-      if (relay.status === 'error') relayMessage += ` ${relay.error || '中继连接遇到问题。'}`;
+        ? `等待 TA · ${expiryLabel} 前有效`
+        : '邀请已失效，请重新生成。';
+      if (relay.status === 'error') relayMessage += ' · 连接失败，请检查网络。';
     } else if (state.syncCuddles === false) {
-      relayMessage = '贴贴同步已暂停。';
+      relayMessage = '已配对 · 已暂停';
     } else if (relay.status === 'connected' && relay.peerOnline) {
-      relayMessage = '已配对，对方在线。';
+      relayMessage = '已配对';
     } else if (relay.status === 'connected') {
-      relayMessage = '已配对，等待对方打开 Aria。';
+      relayMessage = '已配对';
     } else if (relay.status === 'connecting') {
-      relayMessage = '正在为两只小猫建立联系…';
+      relayMessage = '正在连接…';
     } else if (relay.status === 'error') {
-      relayMessage = relay.error || '连接遇到问题，请检查 Worker 地址和网络。';
+      relayMessage = '连接失败，请检查网络。';
     } else {
-      relayMessage = '已配对；联网后会自动重连。';
+      relayMessage = '已配对 · 等待联网';
     }
     $('#cuddleStatus').textContent = relayMessage;
     renderPairRoster(relay, state.syncCuddles !== false);
@@ -358,23 +389,21 @@
       && Number.isSafeInteger(relay.trialUsed) && Number.isSafeInteger(relay.trialLimit)
       && (relay.unlocked === true || Number.isSafeInteger(relay.trialRemaining));
     let allowance = '';
+    $('#relayAdvanced').hidden = !fullyPaired || relay.unlocked === true;
+    if ($('#relayAdvanced').hidden) $('#relayAdvanced').open = false;
     if (!fullyPaired) {
-      allowance = '配对后，两台设备共享 10 次免费贴贴。';
-      $('#licenseStatus').textContent = '完成配对后，两台设备共享 10 次免费贴贴互通。';
+      allowance = '配对后共享 10 次免费贴贴';
+      $('#licenseStatus').textContent = '';
     } else if (!quotaKnown) {
-      allowance = '联网并开启贴贴后确认剩余次数。';
-      $('#licenseStatus').textContent = allowance;
+      allowance = '联网并开启贴贴后确认剩余次数';
+      $('#licenseStatus').textContent = '';
     } else if (relay.unlocked === true) {
-      allowance = '你们已经永久解锁贴贴。';
-      $('#licenseStatus').textContent = '本配对已永久解锁，两台设备均可继续互通。';
+      allowance = '已永久解锁';
+      $('#licenseStatus').textContent = '';
     } else {
-      const used = relay.trialUsed;
-      const limit = relay.trialLimit;
       const remaining = relay.trialRemaining;
-      allowance = remaining > 0 ? `还可贴贴 ${remaining} 次（两台设备共享）` : '免费体验次数已用完，可展开配对与解锁选项。';
-      $('#licenseStatus').textContent = remaining > 0
-        ? `本配对已互通 ${used}/${limit} 次，剩余 ${remaining} 次；输入永久解锁码后不再限次。`
-        : `本配对的 ${limit} 次免费互通已用完；兑换永久解锁码后即可继续。`;
+      allowance = remaining > 0 ? `还可贴贴 ${remaining} 次（共享）` : '免费贴贴已用完，请解锁。';
+      // Keep redemption feedback separate from periodic balance rendering.
     }
     $('#pairAllowance').textContent = allowance;
     const u = state.update || { status: state.packaged ? 'idle' : 'dev' };
@@ -446,11 +475,12 @@
           await window.pet.copyText($('#inviteOut').value);
           $('#inviteCopyStatus').textContent = '已完整复制，可直接发给对方。';
         } catch (error) {
-          $('#inviteCopyStatus').textContent = '邀请已生成，复制失败；可点下方复制按钮。';
+          $('#inviteCopyStatus').textContent = '邀请已生成，复制失败。';
+          $('#manualInvite').open = true;
         }
       }
     } catch (error) {
-      $('#cuddleStatus').textContent = error.message || '创建邀请失败';
+      $('#cuddleStatus').textContent = error.message || '邀请生成失败，请稍后再试。';
       $('#createInvite').disabled = false;
     }
   });
@@ -460,7 +490,8 @@
       await window.pet.copyText($('#inviteOut').value);
       $('#inviteCopyStatus').textContent = '已完整复制，可直接发给对方。';
     } catch (error) {
-      $('#inviteCopyStatus').textContent = error.message || '复制失败';
+      $('#inviteCopyStatus').textContent = '复制失败，请手动复制。';
+      $('#manualInvite').open = true;
     }
   });
   $('#joinInvite').addEventListener('click', async () => {
@@ -528,9 +559,9 @@
         'not-rendered': 'TA 的桌宠未显示，未扣次数。',
         'peer-offline': 'TA 不在线，未扣次数。', 'local-offline': '本机未连上，暗号未发送。',
         'peer-upgrade': 'TA 需要更新 Aria 才能收到暗号，未扣次数。',
-        limit: '免费体验次数已用完。', busy: '上一条贴贴还在发送，请稍后再试。',
-        paused: '请先开启贴贴同步。', unpaired: '请先完成配对。',
-        forwarded: '已转发，当前版本无法确认 TA 的桌面是否显示。',
+        limit: '免费体验次数已用完。', busy: '正在送出上一条，稍后再试。',
+        paused: '请先开启贴贴。', unpaired: '请先完成配对。',
+        forwarded: '已寄出，TA 是否收到尚未确认。',
         unconfirmed: '未确认送达，请查看剩余次数。',
       };
       $('#signalStatus').textContent = messages[status] || '未确认送达。';

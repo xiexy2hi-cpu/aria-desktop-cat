@@ -1,5 +1,6 @@
 import { placeBubbles } from './bubble-layout.mjs';
 import { makeDesktopPairControls } from './desktop-pair.mjs';
+import { placeDesktopPhone } from './phone-layout.mjs';
 import * as THREE from 'three';
 import { createFramesCat } from './catFrames.js';
 import { PetBrain } from './behavior.js';
@@ -138,6 +139,8 @@ const phoneSpeech = document.getElementById('pair-phone-speech');
 let desktopPairKnown = false;
 let desktopPaired = false;
 let phoneBusy = false;
+let phoneSpot = null;
+let phoneLayoutKey = '';
 let speechUntil = 0;
 const phoneMessages = {
   copied: '邀请复制好啦！整段发给 TA，我在这儿等。',
@@ -148,6 +151,7 @@ const phoneMessages = {
 };
 function setDesktopInviteState(value) {
   if (typeof value?.paired !== 'boolean') return;
+  if (desktopPairKnown && desktopPaired !== value.paired) phoneSpot = null;
   if (desktopPairKnown && !desktopPaired && value.paired) {
     phoneSpeechLine('找到 TA 啦！你们可以试着贴贴。', 4200, 'pair-ready');
   }
@@ -182,22 +186,27 @@ function phoneSpeechLine(text, duration, kind = 'note') {
 }
 function tickDesktopPhone() {
   if (!phone || !phoneSpeech) return;
-  phone.hidden = !desktopPairKnown || desktopPaired || !!grab || !cat.ready || !cat.root.visible;
+  // Pairing is available on the bare desktop, before a nest is created,
+  // while it is empty, and after a cat leaves it. Hide only if paired,
+  // not yet known, the pet is hidden, or briefly while a drag owns input.
+  phone.hidden = !desktopPairKnown || desktopPaired || !!grab || !cat.root.visible;
   if (!phone.hidden) {
-    // Keep the phone beside the nest when docked. Without a nest,
-    // it follows the cat so pairing is discoverable on the first launch.
-    const pt = nestAt ? worldToScreen(nestAt.x, 0.25)
-      : worldToScreen(cat.root.position.x, cat.root.position.y + .37);
-    const gap = (nestAt ? .96 : .73) * ppu;
+    const nestBox = nestAt && !nestPad.hidden ? nestPad.getBoundingClientRect() : null;
     const { offsetWidth: width, offsetHeight: height } = phone;
-    const dx = pt.x + gap + width + 6 < innerWidth ? gap : -gap - width;
-    phone.style.left = Math.round(Math.max(6, Math.min(innerWidth - width - 6, pt.x + dx))) + 'px';
-    phone.style.top = Math.round(Math.max(6, Math.min(innerHeight - height - 2, pt.y - height / 2))) + 'px';
+    const key = [innerWidth,innerHeight,ppu,width,height,nestBox?.left,nestBox?.top].join(':');
+    if (key !== phoneLayoutKey) phoneSpot = null;
+    phoneLayoutKey = key;
+    phoneSpot = placeDesktopPhone({
+      width:innerWidth, height:innerHeight, phoneWidth:width, phoneHeight:height,
+      cat: renderedCatBounds(), nest:nestBox, previous:phoneSpot,
+    });
+    phone.style.left = phoneSpot.left + 'px';
+    phone.style.top = phoneSpot.top + 'px';
   }
   desktopPairControls.update({
     phoneBox: phone.hidden ? null : phone.getBoundingClientRect(),
     catPoint: worldToScreen(cat.root.position.x, cat.root.position.y + 1.55),
-    catVisible: !!cat.ready && cat.root.visible && !grab,
+    catVisible: cat.root.visible && !grab,
     width: innerWidth, height: innerHeight,
   });
   if (speechUntil && performance.now() >= speechUntil) {
@@ -673,9 +682,20 @@ document.addEventListener('visibilitychange', () => {
 
 boot();
 seedPointer();
-window.pet?.getDesktopInviteState?.().then(value => {
-  if (!desktopPairKnown) setDesktopInviteState(value);
-}).catch(() => {});
+// A transient startup IPC failure must not leave both invitation controls
+// hidden forever. Never guess pairing state; a push or a successful reply wins.
+async function readDesktopInviteState() {
+  for (const delay of [0, 250, 750, 1500]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    if (desktopPairKnown || !window.pet?.getDesktopInviteState) return;
+    try {
+      const value = await window.pet.getDesktopInviteState();
+      if (!desktopPairKnown) setDesktopInviteState(value);
+      if (desktopPairKnown) return;
+    } catch {}
+  }
+}
+readDesktopInviteState();
 requestAnimationFrame(frame);
 
 // 调试入口（F12 控制台可用）
