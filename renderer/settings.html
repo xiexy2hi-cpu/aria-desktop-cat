@@ -5,138 +5,156 @@
 <title>Aria小猫咪 · 设置</title>
 <style>
   :root {
-    --bg: #151922;
-    --card: #1d2330;
-    --line: #2b3342;
-    --text: #e9eef7;
-    --dim: #93a0b5;
-    --accent: #ff9a5c;
+    color-scheme: light;
+    --bg: #fbf5ed;
+    --card: #fffdf9;
+    --line: #eaded3;
+    --text: #43362f;
+    --dim: #806f65;
+    --accent: #a65e49;
+    --accent-soft: #f4e4d8;
+    --good: #44765b;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    padding: 22px 22px 18px;
+    padding: 16px 18px;
     background: var(--bg);
     color: var(--text);
-    font: 14px/1.6 "Microsoft YaHei", "Segoe UI", sans-serif;
+    font: 14px/1.48 "Microsoft YaHei", "Segoe UI", sans-serif;
     user-select: none;
   }
-  header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 18px; }
-  header h1 { margin: 0; font-size: 20px; letter-spacing: .3px; }
-  header .ver { color: var(--text); font-size: 12px; padding: 2px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; user-select: text; }
-
+  header { display: flex; align-items: center; gap: 11px; margin: 0 0 14px; }
+  header img { width: 46px; height: 46px; object-fit: contain; flex: 0 0 auto; }
+  header h1 { margin: 0; font-size: 19px; font-weight: 650; letter-spacing: .2px; }
+  header .ver { display:block; color: var(--dim); font-size: 12px; user-select: text; }
+  .heading { margin: 0 0 7px 3px; color: var(--accent); font-size: 14px; font-weight: 650; letter-spacing: .12px; }
   .card {
     background: var(--card);
     border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 4px 14px;
+    border-radius: 14px;
+    padding: 2px 13px;
     margin-bottom: 12px;
+    box-shadow: 0 2px 6px #73472408;
   }
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    padding: 11px 0;
-    border-bottom: 1px solid var(--line);
-  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
   .row:last-child { border-bottom: 0; }
-  .row .label { font-size: 14px; }
-  .row .hint { color: var(--dim); font-size: 12px; margin-top: 2px; }
-  .right { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
-
-  /* 开关 */
-  .switch { position: relative; width: 46px; height: 26px; flex: 0 0 auto; }
-  .switch input { opacity: 0; width: 0; height: 0; }
-  .switch span {
-    position: absolute; inset: 0; cursor: pointer;
-    background: #39445a; border-radius: 13px; transition: background .18s;
-  }
-  .switch span::after {
-    content: ""; position: absolute; left: 3px; top: 3px;
-    width: 20px; height: 20px; border-radius: 50%;
-    background: #dfe7f4; transition: transform .18s;
-  }
+  .row > div:first-child { min-width: 0; }
+  .row .label { font-size: 14px; font-weight: 600; }
+  .hint, .row .hint { color: var(--dim); font-size: 13px; line-height: 1.5; margin-top: 4px; overflow-wrap: anywhere; }
+  p.hint { margin: 7px 0; }
+  .right { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+  .switch { position: relative; width: 42px; height: 24px; flex: 0 0 auto; cursor: pointer; }
+  .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .switch span { position: absolute; inset: 0; pointer-events: none; background: #c8bab1; border-radius: 12px; transition: background .18s; }
+  .switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .18s; box-shadow: 0 1px 3px #5943342b; }
   .switch input:checked + span { background: var(--accent); }
-  .switch input:checked + span::after { transform: translateX(20px); background: #fff; }
-
-  /* 分段按钮 */
-  .seg { display: flex; background: #2a3243; border-radius: 9px; padding: 3px; }
-  .seg button {
-    border: 0; background: transparent; color: var(--dim);
-    font: inherit; font-size: 13px; padding: 5px 13px;
-    border-radius: 7px; cursor: pointer;
-  }
-  .seg button.on { background: var(--accent); color: #23160c; font-weight: 600; }
-
-  /* 普通按钮 */
-  .btn {
-    border: 1px solid var(--line); background: #242c3b; color: var(--text);
-    font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 9px; cursor: pointer;
-  }
-  .btn:hover { background: #2c3546; }
-  .btn.accent { background: var(--accent); color: #23160c; border-color: transparent; font-weight: 600; }
-  .btn.accent:hover { filter: brightness(1.06); }
-
-  .relay-form { padding: 10px 0 12px; }
-  .relay-form label { display: block; margin: 8px 0 5px; font-size: 13px; }
-  .relay-form input[type="url"], .relay-form textarea {
+  .switch input:checked + span::after { transform: translateX(18px); }
+  .switch input:disabled + span { opacity: .45; }
+  .switch input:focus-visible + span, button:focus-visible, summary:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #ad765b; outline-offset: 2px; }
+  .seg { display: flex; align-items: center; gap: 2px; background: #f2e8e0; border-radius: 9px; padding: 3px; }
+  .seg button { border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 14px; padding: 6px 10px; border-radius: 7px; cursor: pointer; }
+  .seg button.on { background: var(--card); color: var(--accent); font-weight: 650; box-shadow: 0 1px 3px #73472417; }
+  .btn { border: 1px solid var(--line); background: #fbf5ef; color: var(--text); font: inherit; font-size: 14px; padding: 7px 12px; min-height: 34px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+  .btn:hover:not(:disabled) { background: #f4e4d8; }
+  .btn.accent { background: var(--accent); color: #fffdf9; border-color: transparent; font-weight: 600; }
+  .btn.accent:hover:not(:disabled) { filter: brightness(1.08); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.quiet { background: transparent; border: 0; color: var(--dim); padding: 5px 2px; }
+  .relay-form { padding: 9px 0 8px; }
+  #pairActions button { flex: 1; }
+  .relay-form label { display: block; margin: 10px 0 5px; font-size: 14px; font-weight: 600; }
+  .relay-form input[type="url"], .relay-form textarea, .license-line input {
     width: 100%; border: 1px solid var(--line); border-radius: 8px;
-    background: #151b26; color: var(--text); padding: 8px 10px;
-    font: 12px/1.45 "Segoe UI", sans-serif; user-select: text; resize: vertical;
+    background: #fffefa; color: var(--text); padding: 8px 9px;
+    font: 14px/1.45 "Segoe UI", "Microsoft YaHei", sans-serif; user-select: text; resize: vertical;
   }
-  .relay-form textarea { min-height: 56px; }
-  .relay-line, .relay-actions { display: flex; align-items: center; gap: 8px; }
-  .relay-line input { min-width: 0; flex: 1; }
-  .relay-status { min-height: 20px; margin: 4px 0 8px; color: var(--dim); font-size: 12px; }
-  .pair-roster { margin: 6px 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
-  .pair-roster h3 { font-size: 13px; margin: 0 0 6px; }
-  .pair-roster ul { list-style: none; padding: 0; margin: 0; }
-  .pair-roster li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
+  .relay-form textarea { min-height: 52px; }
+  #invitePanel, #joinPanel { margin-top: 10px; }
+  #createInvite, #joinInvite { width: 100%; }
+  #joinInvite { margin-top: 6px; }
+  #manualInvite { margin-top: 8px; }
+  #manualInvite textarea { display: block; width: 100%; }
+  #networkAdvanced summary { font-size: 14px; }
+  .relay-actions, .license-line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .license-line input { min-width: 0; flex: 1; }
+  .relay-status { margin: 10px 0 4px; color: var(--text); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+  .relay-status:empty, #pairAllowance:empty, .license-status:empty { display: none; }
+  .pair-roster { margin: 8px 0 4px; font-size: 14px; }
+  .pair-roster ul { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; list-style: none; padding: 0; margin: 0 0 9px; }
+  .pair-roster li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; padding: 8px 10px; background: #fbf6ee; border: 1px solid var(--line); border-radius: 10px; }
   .pair-roster li span:last-child { color: var(--dim); }
-  .pair-roster li span[data-online="true"] { color: #8de6b4; }
+  .pair-roster li span[data-online="true"] { color: var(--good); font-weight: 600; }
+  .pair-roster li span:last-child::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
   [hidden] { display: none !important; }
-  .relay-form .hint { color: var(--dim); font-size: 12px; }
-  #relayAdvanced { margin-top: 10px; color: var(--dim); }
-  #testCuddleStatus, #signalStatus { min-height: 17px; }
-  #signalPanel { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
-  #signalPanel .relay-actions { flex-wrap: wrap; }
-  #signalPanel h4 { margin: 0 0 5px; font-size: 13px; }
-  .license-line { display: flex; align-items: center; gap: 8px; }
-  .license-line input {
-    min-width: 0; flex: 1; border: 1px solid var(--line); border-radius: 8px;
-    background: #151b26; color: var(--text); padding: 8px 10px;
-    font: 12px/1.45 "Segoe UI", sans-serif; user-select: text;
-  }
-  .license-status { margin-top: 8px; color: var(--dim); font-size: 12px; }
-
-  footer { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; }
+  #testCuddleStatus:not(:empty), #signalStatus:not(:empty) { margin: 5px 0 0; }
+  #unlinkActions { margin-top: 6px; text-align: right; }
+  #signalPanel { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 7px; }
+  #signalPanel .relay-actions { margin-top: 7px; }
+  .license-status { margin-top: 6px; color: var(--dim); font-size: 14px; overflow-wrap: anywhere; }
+  details > summary { cursor: pointer; color: var(--dim); font-size: 14px; font-weight: 600; padding: 7px 0; }
+  details > summary:hover { color: var(--accent); }
+  details[open] > summary { color: var(--text); margin-bottom: 5px; }
+  #moreSettings { padding: 8px 13px; }
+  #updateBadge { font-weight: 500; color: var(--accent); }
+  #pairAllowance { color: var(--accent); font-size: 14px; font-weight: 600; margin: 5px 0 9px; }
+  #publicFreeCode { display:flex; flex-direction:column; gap:7px; padding:10px 11px; margin:12px 0 0; background:#fbf6ee; border:1px solid var(--line); border-radius:10px; }
+  #publicFreeCode .label { font-size:14px; font-weight:600; }
+  #freeCodeFeedback:empty { display:none; }
+  #freeCodeFeedback { font-size:14px; }
+  #pairManagement { border-top: 1px solid var(--line); }
+  #publicFreeCode .license-line { flex-wrap:nowrap; }
+  #publicFreeCode .license-line input { width:0; }
+  #networkAdvanced { border-top: 1px solid var(--line); }
+  #networkAdvanced .relay-form { padding-top: 0; }
+  #signalPanel .relay-actions button { flex: 1; }
+  #feedbackPanel { margin: 0 3px; }
+  #feedbackPanel > summary { padding: 4px 0; color: var(--accent); }
+  #feedbackPanel .feedback-form { margin: 7px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  #feedbackText { display: block; width: 100%; min-height: 100px; resize: vertical; border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; background: #fffefa; color: var(--text); font: inherit; user-select: text; }
+  #feedbackPanel label { display: block; font-weight: 600; margin-bottom: 7px; }
+  #feedbackPanel .feedback-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+  #feedbackCount { color: var(--dim); font-size: 12px; }
+  #feedbackStatus:empty { display: none; }
+  #feedbackStatus[data-success="true"] { color: var(--good); }
+  footer { display: flex; justify-content: space-between; align-items: center; margin: 9px 2px 0; }
   footer .tip { color: var(--dim); font-size: 12px; }
+  @media (prefers-reduced-motion: reduce) { .switch span, .switch span::after { transition: none; } }
+
+
 </style>
 </head>
 <body>
   <header>
-    <h1>Aria小猫咪</h1>
-    <span class="ver" id="ver">当前版本：加载中…</span>
+    <img src="../assets/aria-avatar.png" alt="" />
+    <div>
+      <h1>Aria小猫咪</h1>
+      <span class="ver" id="ver">当前版本：加载中…</span>
+    </div>
   </header>
 
-  <section class="card">
+  <h2 class="heading">日常陪伴</h2>
+  <section class="card" aria-label="日常陪伴">
     <div class="row">
-      <div>
-        <div class="label">开机自动启动</div>
-        <div class="hint" id="loginHint">登录 Windows 时自动出现</div>
-      </div>
-      <div class="right">
-        <label class="switch"><input type="checkbox" id="openAtLogin" /><span></span></label>
-      </div>
+      <div class="label">显示大小</div>
+      <div class="right"><div class="seg">
+        <button data-scale="0.8">小</button>
+        <button data-scale="1">中</button>
+        <button data-scale="1.25">大</button>
+      </div></div>
     </div>
     <div class="row">
-      <div>
-        <div class="label">桌面猫</div>
-        <div class="hint">隐藏后可用右键托盘菜单或此处的「显示」唤回</div>
-      </div>
+      <div class="label">静音</div>
+      <label class="switch"><input type="checkbox" id="mute" aria-label="静音" /><span></span></label>
+    </div>
+    <div class="row">
+      <div><div class="label">开机自动启动</div><div class="hint" id="loginHint" hidden></div></div>
+      <label class="switch"><input type="checkbox" id="openAtLogin" aria-label="开机自动启动" checked /><span></span></label>
+    </div>
+    <div class="row">
+      <div class="label">桌面小猫</div>
       <div class="right">
         <button class="btn" id="show">显示</button>
         <button class="btn" id="hide">隐藏</button>
@@ -144,155 +162,115 @@
     </div>
   </section>
 
-  <section class="card">
-    <div class="row">
-      <div>
-        <div class="label">桌面猫窝</div>
-        <div class="hint" id="nestStatus">把猫拖到屏幕边缘再松手，Aria 会在那里记住自己的小窝。</div>
-      </div>
-      <div class="right"><button class="btn" id="resetNest" disabled>移除猫窝</button></div>
-    </div>
-    <div class="row">
-      <div>
-        <div class="label">全屏时自动隐藏</div>
-        <div class="hint">退出主屏全屏后自动回来。手动隐藏的小猫不会自己回来。</div>
-      </div>
-      <div class="right">
-        <label class="switch"><input type="checkbox" id="hideWhenFullscreen" aria-label="全屏时自动隐藏" /><span></span></label>
-      </div>
-    </div>
-  </section>
-
-  <section class="card">
-    <div class="row">
-      <div>
-        <div class="label">跨国贴贴</div>
-        <div class="hint">摸猫时通知对方；收到后会唤醒猫并显示贴贴反应，夜间无声</div>
-      </div>
-      <div class="right">
-        <label class="switch"><input type="checkbox" id="syncCuddles" /><span></span></label>
-      </div>
-    </div>
+  <h2 class="heading">贴贴配对</h2>
+  <section class="card" aria-label="贴贴">
     <div class="relay-form">
       <div id="pairActions" class="seg" aria-label="选择配对方式">
-        <button type="button" id="chooseInvite" class="on" aria-pressed="true">邀请 TA</button>
-        <button type="button" id="chooseJoin" aria-pressed="false">我有邀请码</button>
+        <button type="button" id="chooseInvite" class="on" aria-pressed="true">我要邀请</button>
+        <button type="button" id="chooseJoin" aria-pressed="false">接受邀请</button>
       </div>
       <div id="invitePanel">
-        <p class="hint">生成一条邀请，发给想贴贴的人。</p>
-        <button class="btn accent" id="createInvite">生成邀请</button>
-        <label for="inviteOut">配对码与完整邀请</label>
-        <div class="hint" id="inviteCopyHint">请完整复制下方邀请（含标题、中继地址和配对码），无需删除任何文字。邀请 30 分钟内有效。</div>
-        <textarea id="inviteOut" rows="3" readonly aria-describedby="inviteCopyHint" placeholder="生成后，完整邀请会显示在这里"></textarea>
-      </div>
-      <div class="relay-status" id="cuddleStatus" aria-live="polite"></div>
-      <section class="pair-roster" id="pairRoster" aria-labelledby="pairRosterTitle" hidden>
-        <h3 id="pairRosterTitle">配对清单</h3>
-        <ul aria-live="polite">
-          <li><span>本机</span><span id="pairLocalStatus"></span></li>
-          <li><span>对方设备</span><span id="pairPeerStatus"></span></li>
-        </ul>
-        <button type="button" class="btn accent" id="testCuddle">测试贴贴</button>
-        <p class="hint">本机可测试一次，不占用正式体验次数。请让 TA 打开新版 Aria。</p>
-        <div class="hint" id="testCuddleStatus" role="status"></div>
-        <div id="signalPanel">
-          <h4>贴贴暗号</h4>
-          <div class="relay-actions">
-            <button class="btn" type="button" data-signal-choice="miss-you">♥ 想你</button>
-            <button class="btn" type="button" data-signal-choice="cheer">✦ 加油</button>
-            <button class="btn" type="button" data-signal-choice="goodnight">☾ 晚安</button>
-          </div>
-          <p class="hint">双方需要新版 Aria；暗号和普通贴贴共用体验次数。</p>
-          <div class="hint" id="signalStatus" role="status"></div>
-        </div>
-      </section>
-      <div class="relay-actions" id="copyActions">
-        <button class="btn" id="copyInvite">复制完整邀请</button>
-        <span class="hint" id="inviteCopyStatus" aria-live="polite"></span>
+        <button type="button" class="btn accent" id="createInvite">复制邀请码</button>
       </div>
       <div id="joinPanel" hidden>
-        <label for="inviteIn">粘贴对方发来的完整邀请</label>
-        <textarea id="inviteIn" rows="3" placeholder="原样粘贴完整邀请，无需删除任何文字"></textarea>
-        <div class="hint">只有配对码也可粘贴，默认使用官方中继。</div>
-        <button class="btn accent" id="joinInvite">加入配对</button>
+        <textarea id="inviteIn" rows="2" aria-label="邀请码" placeholder="输入或粘贴邀请码"></textarea>
+        <button type="button" class="btn accent" id="joinInvite">确认配对</button>
       </div>
-      <div id="unlinkActions"><button class="btn" id="unlinkCuddle">解除配对</button></div>
-      <details id="relayAdvanced">
-        <summary>高级设置</summary>
-        <label for="relayUrl">中继服务地址</label>
-        <input id="relayUrl" type="url" placeholder="https://aria-cuddle-relay.xiexy2hi.workers.dev" />
-      </details>
-      <label for="licenseCode">免费体验与永久解锁</label>
-      <div class="license-line">
-        <input id="licenseCode" type="text" autocomplete="off" spellcheck="false" placeholder="输入永久解锁码" />
-        <button class="btn accent" id="redeemCode">兑换</button>
+      <div class="relay-status" id="cuddleStatus" aria-live="polite"></div>
+      <div id="manualInvite" hidden>
+        <textarea id="inviteOut" rows="3" readonly aria-label="完整邀请，请完整复制"></textarea>
       </div>
-      <div class="license-status" id="licenseStatus" aria-live="polite"></div>
-    </div>
-  </section>
-
-  <section class="card">
-    <div class="row">
-      <div>
-        <div class="label">显示大小</div>
-        <div class="hint">相对倍数，自动适配屏幕缩放</div>
-      </div>
-      <div class="right">
-        <div class="seg">
-          <button data-scale="0.8">小</button>
-          <button data-scale="1">中</button>
-          <button data-scale="1.25">大</button>
+      <section class="pair-roster" id="pairRoster" aria-label="贴贴状态" hidden>
+        <ul aria-live="polite">
+          <li><span>我这边</span><span id="pairLocalStatus"></span></li>
+          <li><span>TA 那边</span><span id="pairPeerStatus"></span></li>
+        </ul>
+      </section>
+      <div id="pairAllowance" aria-live="polite"></div>
+      <div id="publicFreeCode">
+        <label class="label" for="licenseCode">免费试用码</label>
+        <div class="license-line">
+          <input id="licenseCode" type="text" autocomplete="off" spellcheck="false" aria-label="免费试用码" placeholder="输入试用码" />
+          <button type="button" class="btn accent" id="redeemCode">兑换</button>
         </div>
-      </div>
-    </div>
-    <div class="row">
-      <div>
-        <div class="label">静音</div>
-        <div class="hint">关闭全部音效（扑蝶、呼噜、吃饭）</div>
-      </div>
-      <div class="right">
-        <label class="switch"><input type="checkbox" id="mute" /><span></span></label>
+        <div class="hint" id="freeCodeFeedback" aria-live="polite"></div>
       </div>
     </div>
   </section>
 
-  <section class="card">
+  <details id="moreSettings" class="card">
+    <summary>更多设置 <span id="updateBadge" aria-live="polite"></span></summary>
     <div class="row">
-      <div>
-        <div class="label">今晚熬夜一次</div>
-        <div class="hint">23:00 不进入静默，次日恢复；仅当次有效</div>
-      </div>
-      <div class="right">
-        <label class="switch"><input type="checkbox" id="tonight" /><span></span></label>
-      </div>
-    </div>
-  </section>
-
-  <section class="card">
-    <div class="row">
-      <div>
-        <div class="label">自动更新</div>
-        <div class="hint">启动后自动检查，下载完成后提示重启</div>
-      </div>
-      <div class="right">
-        <label class="switch"><input type="checkbox" id="autoUpdate" /><span></span></label>
-      </div>
+      <div><div class="label">桌面猫窝</div><div class="hint" id="nestStatus">拖到屏幕边缘安个窝。</div></div>
+      <button class="btn" id="resetNest" disabled>移除猫窝</button>
     </div>
     <div class="row">
-      <div>
-        <div class="label">更新状态</div>
-        <div class="hint" id="updStatus">-</div>
-      </div>
+      <div><div class="label">全屏时自动隐藏</div><div class="hint">退出全屏时自动回来。</div></div>
+      <label class="switch"><input type="checkbox" id="hideWhenFullscreen" aria-label="全屏时自动隐藏" /><span></span></label>
+    </div>
+    <div class="row">
+      <div><div class="label">今晚熬夜一次</div><div class="hint">仅今晚 23:00 后仍活跃。</div></div>
+      <label class="switch"><input type="checkbox" id="tonight" aria-label="今晚熬夜一次" /><span></span></label>
+    </div>
+    <div class="row">
+      <div><div class="label">自动更新</div><div class="hint">下载完成后提示重启。</div></div>
+      <label class="switch"><input type="checkbox" id="autoUpdate" aria-label="自动更新" /><span></span></label>
+    </div>
+    <div class="row">
+      <div><div class="label">更新状态</div><div class="hint" id="updStatus">-</div></div>
       <div class="right">
         <button class="btn" id="checkUpdate">检查更新</button>
         <button class="btn accent" id="installUpdate" style="display: none">重启安装</button>
       </div>
     </div>
-  </section>
+    <details id="pairManagement" hidden>
+      <summary>管理配对</summary>
+      <div class="row" id="syncRow">
+        <div class="label">贴贴互动</div>
+        <label class="switch"><input type="checkbox" id="syncCuddles" aria-label="贴贴互动" /><span></span></label>
+      </div>
+      <div id="pairExtra" hidden>
+        <button type="button" class="btn" id="testCuddle">免费试贴一次</button>
+        <div class="hint" id="testCuddleStatus" role="status"></div>
+        <details id="signalPanel">
+          <summary>发暗号</summary>
+          <div class="relay-actions">
+            <button class="btn" type="button" data-signal-choice="miss-you">♥ 贴贴</button>
+            <button class="btn" type="button" data-signal-choice="cheer">✦ 加油</button>
+            <button class="btn" type="button" data-signal-choice="goodnight">☾ 晚安</button>
+          </div>
+          <div class="hint" id="signalStatus" role="status"></div>
+        </details>
+      </div>
+      <div id="unlinkActions"><button class="btn quiet" id="unlinkCuddle">解除配对</button></div>
+    </details>
+    <details id="networkAdvanced">
+      <summary>连接诊断</summary>
+      <div class="relay-form">
+        <label for="relayUrl">中继服务地址（高级）</label>
+        <input id="relayUrl" type="url" placeholder="默认使用官方服务" />
+        <div id="relayErrorDetail" class="hint" role="status" hidden></div>
+      </div>
+    </details>
+  </details>
+
+  <details id="feedbackPanel">
+    <summary>给 Aria 留个建议</summary>
+    <form id="feedbackForm" class="feedback-form">
+      <label for="feedbackText">你希望 Aria 做得更好的地方</label>
+      <textarea id="feedbackText" rows="4" maxlength="500" required aria-describedby="feedbackPrivacy" placeholder="例如：希望晚安时的小猫可以……"></textarea>
+      <p id="feedbackPrivacy" class="hint">仅将你填写的内容匿名发给作者，不会附带配对或设备信息。请勿填写个人隐私。</p>
+      <div class="feedback-actions">
+        <span id="feedbackCount" aria-label="已填写字数">0 / 500</span>
+        <button id="feedbackSend" type="submit" class="btn accent" disabled>发送给作者</button>
+      </div>
+      <p id="feedbackStatus" class="hint" role="status" aria-live="polite"></p>
+    </form>
+  </details>
 
   <footer>
-    <span class="tip">作息：06:30 起床 · 23:00 打烊</span>
-    <button class="btn accent" id="quit">退出</button>
+    <span class="tip">06:30 起床 · 23:00 打烊</span>
+    <button class="btn quiet" id="quit">退出</button>
   </footer>
 
 <script>
@@ -321,15 +299,20 @@
   }
 
   let pairOption = 'invite';
+  let pairingBusy = false;
+  let pairingError = '';
+  let inviteCopyOutcome = null;
+  let redeemBusy = false;
   let testSending = false;
   let signalSending = false;
-  const signalNames = new Map([['miss-you', '想你'], ['cheer', '加油'], ['goodnight', '晚安']]);
+  const signalNames = new Map([['miss-you', '贴贴'], ['cheer', '加油'], ['goodnight', '晚安']]);
   const testResults = {
-    sending: '正在测试…', received: '测试成功，TA 已收到。本次不扣体验次数。',
-    'peer-offline': 'TA 不在线，测试未发送。', 'local-offline': '本机未连上，测试未发送。',
+    sending: '正在测试…', received: '测试成功，TA 已收到！不扣次数。',
+    'not-rendered': 'TA 的桌宠未显示，仍可免费试贴。',
+    'peer-offline': 'TA 不在线，未发送。', 'local-offline': '网络未连接，未发送。',
     'peer-upgrade': '请让 TA 更新 Aria 后再测试。', 'test-used': '本机已用过免费测试。',
-    paused: '请先开启贴贴同步。', unpaired: '请先完成配对。', busy: '上一条贴贴还在发送，请稍后再试。',
-    forwarded: '已转发，无法确认 TA 的旧版客户端收到。', unconfirmed: '没有收到确认；请检查双方是否在线并已更新。',
+    paused: '请先开启贴贴。', unpaired: '请先完成配对。', busy: '正在送出上一条，稍后再试。',
+    forwarded: '已寄出，TA 是否收到尚未确认。', unconfirmed: '没有收到回音，请确认双方在线并更新。',
   };
   function render() {
     document.querySelectorAll('[data-scale]').forEach((b) => {
@@ -337,24 +320,33 @@
     });
     $('#hideWhenFullscreen').checked = state.hideWhenFullscreen !== false;
     $('#resetNest').disabled = !state.nest;
-    $('#nestStatus').textContent = state.nest ? '小窝已保存，重开 Aria 也会记得。拖到另一侧可搬家。' : '把猫拖到屏幕边缘再松手，Aria 会在那里记住自己的小窝。';
+    $('#nestStatus').textContent = state.nest ? '拖到屏幕另一侧可搬家。' : '拖到屏幕边缘安个窝。';
     $('#openAtLogin').checked = !!state.openAtLogin;
     $('#mute').checked = !!state.mute;
     $('#tonight').checked = !!state.tonightAwake;
     $('#ver').textContent = '当前版本：v' + state.version + (state.packaged ? '' : ' · 开发模式');
-    $('#loginHint').textContent = state.packaged
-      ? '登录 Windows 时自动出现'
-      : '开发模式下只保存设置，安装版才会写入开机启动';
+    const loginHint = state.isolatedTrial
+      ? '试用版不会修改系统启动项。'
+      : !state.packaged ? '开发版不会修改系统启动项。'
+      : state.openAtLogin && state.loginItemActive === false ? '启动项未启用，请重新开启。' : '';
+    $('#loginHint').textContent = loginHint;
+    $('#loginHint').hidden = !loginHint;
 
     $('#autoUpdate').checked = state.autoUpdate !== false;
     $('#syncCuddles').checked = state.syncCuddles !== false;
     const relay = state.relay || { paired: false, status: 'unpaired' };
     const invitePending = relay.paired && relay.pairState !== 'paired';
-    const showInvite = invitePending || (!relay.paired && pairOption === 'invite');
-    $('#pairActions').hidden = relay.paired;
-    $('#invitePanel').hidden = !showInvite;
-    $('#copyActions').hidden = !showInvite;
+    const fullyPaired = relay.paired && !invitePending;
+    if (invitePending) pairOption = 'invite';
+    $('#pairActions').hidden = fullyPaired;
+    $('#invitePanel').hidden = fullyPaired || pairOption !== 'invite';
     $('#joinPanel').hidden = relay.paired || pairOption !== 'join';
+    $('#chooseJoin').disabled = invitePending || pairingBusy;
+    $('#chooseJoin').title = invitePending ? '可在更多设置中取消当前邀请' : '';
+    $('#chooseInvite').disabled = pairingBusy;
+    $('#pairManagement').hidden = !relay.paired;
+    if (!relay.paired) $('#pairManagement').open = false;
+    $('#pairExtra').hidden = !fullyPaired;
     $('#unlinkActions').hidden = !relay.paired;
     $('#chooseInvite').classList.toggle('on', pairOption === 'invite');
     $('#chooseInvite').setAttribute('aria-pressed', String(pairOption === 'invite'));
@@ -365,61 +357,59 @@
     document.querySelectorAll('[data-signal-choice]').forEach(button => {
       button.disabled = signalSending || testSending || !canSend;
     });
-    if (!relay.paired || invitePending) $('#signalStatus').textContent = '';
+    if (!relay.paired || invitePending) {
+      $('#signalStatus').textContent = '';
+      $('#testCuddleStatus').textContent = '';
+    }
+    $('#syncRow').hidden = !relay.paired || invitePending;
     $('#syncCuddles').disabled = !relay.paired || invitePending;
-    $('#createInvite').disabled = relay.paired && !invitePending;
-    $('#createInvite').textContent = invitePending ? '重新生成邀请' : '生成邀请';
-    $('#joinInvite').disabled = relay.paired;
-    $('#unlinkCuddle').disabled = !relay.paired;
+    $('#createInvite').disabled = pairingBusy || fullyPaired;
+    $('#joinInvite').disabled = pairingBusy || relay.paired;
+    $('#unlinkCuddle').disabled = pairingBusy || !relay.paired;
     $('#unlinkCuddle').textContent = invitePending ? '取消邀请' : '解除配对';
     const inviteExpiry = Number(relay.inviteExpiresAt) || 0;
     const inviteActive = !!relay.inviteText && (!inviteExpiry || inviteExpiry > Date.now());
-    $('#copyInvite').disabled = !inviteActive;
     if (relay.relayUrl && document.activeElement !== $('#relayUrl')) $('#relayUrl').value = relay.relayUrl;
+    $('#relayErrorDetail').textContent = relay.status === 'error' ? (relay.error || '连接失败') : '';
+    $('#relayErrorDetail').hidden = !$('#relayErrorDetail').textContent;
     const inviteText = inviteActive ? relay.inviteText : '';
-    if ($('#inviteOut').value !== inviteText) {
-      $('#inviteOut').value = inviteText;
-      $('#inviteCopyStatus').textContent = '';
-    }
+    if (inviteCopyOutcome?.text !== inviteText) inviteCopyOutcome = null;
+    $('#inviteOut').value = inviteText;
+    // The complete invite is exposed only if clipboard copying failed.
+    $('#manualInvite').hidden = !invitePending || !inviteActive || inviteCopyOutcome?.status !== 'failed';
     const expiryLabel = inviteExpiry > 0 ? new Date(inviteExpiry).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-    let relayMessage;
-    if (!relay.paired) {
-      relayMessage = pairOption === 'join' ? '粘贴完整邀请即可加入。' : '未配对。生成邀请后发给对方。';
+    let relayMessage = '';
+    if (pairingError) {
+      relayMessage = pairingError;
     } else if (invitePending) {
-      relayMessage = inviteExpiry > Date.now()
-        ? `等待对方加入，邀请有效至 ${expiryLabel}；可以重新生成并让旧邀请失效。`
-        : '邀请已过期或尚未生成，点“重新生成邀请”即可换码。';
-      if (relay.status === 'error') relayMessage += ` ${relay.error || '中继连接遇到问题。'}`;
-    } else if (state.syncCuddles === false) {
-      relayMessage = '贴贴同步已暂停。';
-    } else if (relay.status === 'connected' && relay.peerOnline) {
-      relayMessage = '已配对，对方在线。';
-    } else if (relay.status === 'connected') {
-      relayMessage = '已配对，等待对方打开 Aria。';
-    } else if (relay.status === 'connecting') {
-      relayMessage = '正在连接 Cloudflare…';
-    } else if (relay.status === 'error') {
-      relayMessage = relay.error || '连接遇到问题，请检查 Worker 地址和网络。';
-    } else {
-      relayMessage = '已配对；联网后会自动重连。';
+      relayMessage = inviteActive
+        ? `${inviteCopyOutcome?.status === 'copied' ? '已复制，' : inviteCopyOutcome?.status === 'failed' ? '复制失败，请手动复制。' : ''}等待 TA · ${expiryLabel} 前有效`
+        : '邀请已过期，点击复制更新。';
+      if (relay.status === 'error') relayMessage += ' · 连接失败，请检查网络。';
+    } else if (fullyPaired) {
+      relayMessage = '已配对';
     }
     $('#cuddleStatus').textContent = relayMessage;
     renderPairRoster(relay, state.syncCuddles !== false);
-    const fullyPaired = relay.paired && !invitePending;
-    $('#licenseCode').disabled = !fullyPaired || relay.unlocked === true;
-    $('#redeemCode').disabled = !fullyPaired || relay.unlocked === true;
-    if (!fullyPaired) {
-      $('#licenseStatus').textContent = '完成配对后，两台设备共享 10 次免费贴贴互通。';
-    } else if (relay.unlocked) {
-      $('#licenseStatus').textContent = '本配对已永久解锁，两台设备均可继续互通。';
-    } else {
-      const used = Number.isSafeInteger(relay.trialUsed) ? relay.trialUsed : 0;
-      const limit = Number.isSafeInteger(relay.trialLimit) ? relay.trialLimit : 10;
-      const remaining = Number.isSafeInteger(relay.trialRemaining) ? relay.trialRemaining : Math.max(0, limit - used);
-      $('#licenseStatus').textContent = remaining > 0
-        ? `本配对已互通 ${used}/${limit} 次，剩余 ${remaining} 次；输入永久解锁码后不再限次。`
-        : `本配对的 ${limit} 次免费互通已用完；兑换永久解锁码后即可继续。`;
+    const quotaKnown = relay.entitlementKnown === true && relay.status === 'connected' && state.syncCuddles !== false
+      && Number.isSafeInteger(relay.trialUsed) && Number.isSafeInteger(relay.trialLimit)
+      && (relay.unlocked === true || Number.isSafeInteger(relay.trialRemaining));
+    const isUnlocked = quotaKnown && relay.unlocked === true;
+    let allowance = '';
+    $('#publicFreeCode').hidden = isUnlocked;
+    $('#licenseCode').disabled = isUnlocked || redeemBusy;
+    $('#redeemCode').disabled = isUnlocked || redeemBusy;
+    if (fullyPaired && !quotaKnown) {
+      allowance = '剩余次数待联网确认';
+    } else if (isUnlocked) {
+      allowance = '已永久解锁';
+      $('#licenseCode').value = '';
+      $('#freeCodeFeedback').textContent = '';
+    } else if (fullyPaired) {
+      const remaining = relay.trialRemaining;
+      allowance = remaining > 0 ? `还可贴贴 ${remaining} 次（共享）` : '免费次数已用完';
     }
+    $('#pairAllowance').textContent = allowance;
     const u = state.update || { status: state.packaged ? 'idle' : 'dev' };
     const map = {
       dev: '开发模式下不检查更新',
@@ -432,6 +422,7 @@
       error: '检查失败：' + (u.error || '未知错误'),
     };
     $('#updStatus').textContent = map[u.status] || u.status;
+    $('#updateBadge').textContent = u.status === 'ready' ? '· 更新已就绪' : u.status === 'error' ? '· 更新检查失败' : '';
     $('#installUpdate').style.display = u.status === 'ready' ? '' : 'none';
     $('#checkUpdate').disabled = u.status === 'checking' || u.status === 'downloading';
   }
@@ -452,8 +443,8 @@
   $('#mute').addEventListener('change', (e) => set('mute', e.target.checked));
   $('#tonight').addEventListener('change', (e) => set('tonightAwake', e.target.checked));
   $('#autoUpdate').addEventListener('change', (e) => set('autoUpdate', e.target.checked));
-  $('#chooseInvite').addEventListener('click', () => { pairOption = 'invite'; render(); });
-  $('#chooseJoin').addEventListener('click', () => { pairOption = 'join'; render(); $('#inviteIn').focus(); });
+  $('#chooseInvite').addEventListener('click', () => { pairOption = 'invite'; pairingError = ''; render(); });
+  $('#chooseJoin').addEventListener('click', () => { pairOption = 'join'; pairingError = ''; render(); $('#inviteIn').focus(); });
   $('#testCuddle').addEventListener('click', () => {
     testSending = true;
     $('#testCuddleStatus').textContent = testResults.sending;
@@ -473,66 +464,168 @@
   $('#hide').addEventListener('click', () => set('visible', false));
   $('#quit').addEventListener('click', () => window.pet.quit());
 
-  $('#createInvite').addEventListener('click', async () => {
-    $('#createInvite').disabled = true;
-    $('#inviteCopyStatus').textContent = '';
-    $('#cuddleStatus').textContent = '正在创建配对邀请…';
+  // Suggestions are independent of pairing and settings refreshes.
+  const feedbackText = $('#feedbackText');
+  const feedbackSend = $('#feedbackSend');
+  const feedbackStatus = $('#feedbackStatus');
+  let feedbackSending = false;
+  function refreshFeedbackForm() {
+    $('#feedbackCount').textContent = feedbackText.value.length + ' / 500';
+    feedbackText.disabled = feedbackSending;
+    feedbackSend.disabled = feedbackSending || !feedbackText.value.trim() || feedbackText.value.length > 500;
+    feedbackSend.textContent = feedbackSending ? '正在发送…' : '发送给作者';
+  }
+  feedbackText.addEventListener('input', () => {
+    feedbackStatus.textContent = '';
+    feedbackStatus.dataset.success = 'false';
+    refreshFeedbackForm();
+  });
+  $('#feedbackPanel').addEventListener('toggle', (event) => {
+    if (event.target.open) feedbackText.scrollIntoView({ block: 'center', behavior: 'instant' });
+  });
+  $('#feedbackForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (feedbackSend.disabled || feedbackSending) return;
+    feedbackSending = true;
+    feedbackStatus.dataset.success = 'false';
+    feedbackStatus.textContent = '正在把你的想法送给作者…';
+    refreshFeedbackForm();
     try {
-      const result = await window.pet.createCuddleInvite($('#relayUrl').value);
-      $('#inviteOut').value = result.inviteText || '';
-      state.relay = result.relay;
-      render();
-    } catch (error) {
-      $('#cuddleStatus').textContent = error.message || '创建邀请失败';
-      $('#createInvite').disabled = false;
+      const result = await window.pet.submitFeedback(feedbackText.value);
+      if (result?.status === 'received') {
+        feedbackText.value = '';
+        feedbackStatus.dataset.success = 'true';
+        feedbackStatus.textContent = '建议已送达，谢谢你帮 Aria 变得更好！';
+      } else {
+        const messages = {
+          invalid: '请填写 1–500 字的建议。',
+          busy: '建议正在发送，请稍等。',
+          'slow-down': '请稍等片刻，再发送新的建议。',
+          limited: '反馈暂时较多，请稍后再试。',
+        };
+        feedbackStatus.textContent = messages[result?.status] || '还没确认收到，内容已保留，可以再试一次。';
+      }
+    } catch {
+      feedbackStatus.textContent = '还没确认收到，内容已保留，可以再试一次。';
+    } finally {
+      feedbackSending = false;
+      refreshFeedbackForm();
     }
   });
-  $('#copyInvite').addEventListener('click', async () => {
-    if (!$('#inviteOut').value || $('#copyInvite').disabled) return;
+  refreshFeedbackForm();
+
+  $('#createInvite').addEventListener('click', async () => {
+    if (pairingBusy || state.relay?.pairState === 'paired') return;
+    pairingBusy = true;
+    pairingError = '';
+    render();
+    $('#cuddleStatus').textContent = '正在复制…';
     try {
-      await window.pet.copyText($('#inviteOut').value);
-      $('#inviteCopyStatus').textContent = '已完整复制，可直接发给对方。';
+      // A valid pending invite is never invalidated by copying again.
+      const relay = state.relay;
+      let inviteText = relay?.inviteText;
+      if (!inviteText || (relay.inviteExpiresAt && relay.inviteExpiresAt <= Date.now())) {
+        const result = await window.pet.createCuddleInvite($('#relayUrl').value);
+        state.relay = result.relay;
+        inviteText = result.inviteText;
+      }
+      if (!inviteText || state.relay?.pairState === 'paired') return;
+      try {
+        await window.pet.copyText(inviteText);
+        inviteCopyOutcome = { text: inviteText, status: 'copied' };
+      } catch {
+        inviteCopyOutcome = { text: inviteText, status: 'failed' };
+      }
     } catch (error) {
-      $('#inviteCopyStatus').textContent = error.message || '复制失败';
+      pairingError = error.message || '复制失败，请稍后再试。';
+    } finally {
+      pairingBusy = false;
+      render();
+      if (!$('#manualInvite').hidden) {
+        $('#inviteOut').focus();
+        $('#inviteOut').select();
+      }
     }
   });
   $('#joinInvite').addEventListener('click', async () => {
-    $('#joinInvite').disabled = true;
-    $('#cuddleStatus').textContent = '正在加入配对…';
+    if (pairingBusy || state.relay?.paired) return;
+    const invite = $('#inviteIn').value.trim();
+    if (!invite) {
+      pairingError = '请输入邀请码。';
+      render();
+      $('#inviteIn').focus();
+      return;
+    }
+    pairingBusy = true;
+    pairingError = '';
+    render();
+    $('#cuddleStatus').textContent = '正在配对…';
     try {
-      const result = await window.pet.joinCuddleInvite($('#inviteIn').value);
+      const result = await window.pet.joinCuddleInvite(invite);
       state.relay = result.relay;
       $('#inviteIn').value = '';
-      render();
     } catch (error) {
-      $('#cuddleStatus').textContent = error.message || '加入配对失败';
-      $('#joinInvite').disabled = false;
+      pairingError = error.message || '加入配对失败，请重试。';
+    } finally {
+      pairingBusy = false;
+      render();
     }
   });
   $('#unlinkCuddle').addEventListener('click', async () => {
-    $('#unlinkCuddle').disabled = true;
+    if (pairingBusy || !state.relay?.paired) return;
+    pairingBusy = true;
+    pairingError = '';
+    render();
     $('#cuddleStatus').textContent = '正在解除配对…';
     try {
       state.relay = await window.pet.unlinkCuddle();
+      inviteCopyOutcome = null;
       $('#inviteOut').value = '';
-      $('#inviteCopyStatus').textContent = '';
       $('#inviteIn').value = '';
-      render();
+      $('#freeCodeFeedback').textContent = '';
+      $('#licenseCode').value = '';
+      pairOption = 'invite';
     } catch (error) {
-      $('#cuddleStatus').textContent = error.message || '解除配对失败；请联网后重试';
-      $('#unlinkCuddle').disabled = false;
+      pairingError = error.message || '解除配对失败；请联网后重试。';
+    } finally {
+      pairingBusy = false;
+      render();
     }
   });
-  $('#redeemCode').addEventListener('click', async () => {
-    $('#redeemCode').disabled = true;
-    $('#licenseStatus').textContent = '正在验证并兑换…';
+  async function redeemEnteredCode() {
+    if (redeemBusy) return;
+    const input = $('#licenseCode');
+    const statusEl = $('#freeCodeFeedback');
+    const code = input.value.trim();
+    if (!code) {
+      statusEl.textContent = '请输入试用码';
+      input.focus();
+      return;
+    }
+    if (state.relay?.pairState !== 'paired') {
+      statusEl.textContent = '先和 TA 完成配对，再来兑换吧。';
+      return;
+    }
+    if (state.relay?.unlocked === true) return;
+    redeemBusy = true;
+    statusEl.textContent = '正在解锁…';
+    render();
     try {
-      state.relay = await window.pet.redeemCuddleCode($('#licenseCode').value);
-      $('#licenseCode').value = '';
-      render();
+      state.relay = await window.pet.redeemCuddleCode(code);
+      input.value = '';
+      statusEl.textContent = '';
     } catch (error) {
-      $('#licenseStatus').textContent = error.message || '兑换失败，请检查验证码和网络';
-      $('#redeemCode').disabled = false;
+      statusEl.textContent = error.message || '解锁失败，请稍后重试。';
+    } finally {
+      redeemBusy = false;
+      render();
+    }
+  }
+  $('#redeemCode').addEventListener('click', redeemEnteredCode);
+  $('#licenseCode').addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      redeemEnteredCode();
     }
   });
 
@@ -558,16 +651,19 @@
       signalSending = status === 'sending';
       const messages = {
         sending: `正在发送「${name}」…`, received: `TA 已收到「${name}」。`,
+        'not-rendered': 'TA 的桌宠未显示，未扣次数。',
         'peer-offline': 'TA 不在线，未扣次数。', 'local-offline': '本机未连上，暗号未发送。',
         'peer-upgrade': 'TA 需要更新 Aria 才能收到暗号，未扣次数。',
-        limit: '免费体验次数已用完。', busy: '上一条贴贴还在发送，请稍后再试。',
-        paused: '请先开启贴贴同步。', unpaired: '请先完成配对。',
+        limit: '免费体验次数已用完。', busy: '正在送出上一条，稍后再试。',
+        paused: '请先开启贴贴。', unpaired: '请先完成配对。',
+        forwarded: '已寄出，TA 是否收到尚未确认。',
         unconfirmed: '未确认送达，请查看剩余次数。',
       };
       $('#signalStatus').textContent = messages[status] || '未确认送达。';
       render();
     }
     if (payload.cmd === 'cuddle-state') {
+      if (payload.value?.pairState === 'paired') pairingError = '';
       state = { ...state, relay: payload.value };
       render();
     }

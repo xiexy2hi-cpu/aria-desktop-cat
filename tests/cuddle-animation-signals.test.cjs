@@ -55,7 +55,7 @@ test('receiver still enters the confirmed cuddle state; goodnight is quiet and p
 
 test('paired settings present all three fixed phrases without free-text capture',()=>{
   const settings=source('settings.html');
-  assert.match(settings,/data-signal-choice="miss-you">♥ 想你/);
+  assert.match(settings,/data-signal-choice="miss-you">♥ 贴贴/);
   assert.match(settings,/data-signal-choice="cheer">✦ 加油/);
   assert.match(settings,/data-signal-choice="goodnight">☾ 晚安/);
 });

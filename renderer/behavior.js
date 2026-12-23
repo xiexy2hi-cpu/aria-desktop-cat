@@ -93,6 +93,9 @@ class Butterfly {
 }
 
 // ---------------------------------------------------------------- 大脑
+// Keep stationary expressions and interactions in the bed; no locomotion.
+const TRAVEL_STATES = new Set(['walk', 'run', 'pounce']);
+
 export class PetBrain {
   constructor(cat) {
     this.cat = cat;
@@ -111,6 +114,7 @@ export class PetBrain {
     this.profile = SCHEDULE[2];
     this.pointerX = null;
     this.dragging = false;
+    this.nestHomeX = null;
     this.fx = new THREE.Group();
     this.butterfly = new Butterfly();
     this.fx.add(this.butterfly.group);
@@ -146,6 +150,9 @@ export class PetBrain {
     }
     const weights = { ...this.profile.weights };
     if (force) return this.setState(force);
+    if (this.nestHomeX !== null) {
+      for (const state of TRAVEL_STATES) delete weights[state];
+    }
     // 避免连续两次同样的小动作
     if (weights[this.state] && Object.keys(weights).length > 1) weights[this.state] *= 0.25;
     let total = 0;
@@ -162,7 +169,13 @@ export class PetBrain {
     this.setState(pick);
   }
 
+  setNestHome(x) {
+    this.nestHomeX = x;
+    if (x !== null && TRAVEL_STATES.has(this.state)) this.setState('sit');
+  }
+
   setState(s, dur) {
+    if (this.nestHomeX !== null && TRAVEL_STATES.has(s)) s = 'sit';
     if (this.state === s && s !== 'pounce') {
       // 允许续期
     }
@@ -281,6 +294,7 @@ export class PetBrain {
     if (this.dragging) {
       this.stepDrag(dt, time);
     } else {
+      if (this.nestHomeX !== null) this.x = this.nestHomeX;
       this.stateT += dt;
       if (this.stateT >= this.duration && this.state !== 'sleep' && this.state !== 'fall') {
         this.pick(now);

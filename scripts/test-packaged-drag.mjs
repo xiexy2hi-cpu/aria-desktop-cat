@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -47,7 +48,7 @@ function call(method, params) {
   });
 }
 async function evaluate(expression) {
-  const r = await call('Runtime.evaluate', {expression, returnByValue:true});
+  const r = await call('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true});
   if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails));
   return r.result.value;
 }
@@ -95,20 +96,140 @@ try {
     const point=cat.root.position.clone().set(0,.62,0).project(camera);
     return {x:Math.round((point.x*.5+.5)*innerWidth), y:Math.round((.5-point.y*.5)*innerHeight)};
   })()`);
+  await evaluate(`(() => {
+    window.__dragQA=[];
+    for (const type of ['pointerdown','pointermove','pointerup','pointercancel','gotpointercapture','lostpointercapture','blur','focus','resize','visibilitychange']) {
+      window.addEventListener(type,event=>{
+        if(window.__dragQA.length>=90)return;
+        window.__dragQA.push({type,x:event.clientX,y:event.clientY,id:event.pointerId,buttons:event.buttons,
+          target:event.target?.tagName??'',state:__pet.brain.state,visible:document.visibilityState,focused:document.hasFocus()});
+      },true);
+    }
+    return true;
+  })()`);
+  // First click must still work after a long stationary hover: the old
+  // four-second interval forced the native pet window back into pass-through.
+  await mouse('mouseMoved', x, y, false);
+  await until(()=>evaluate('__pet.interactive'), 'Cat did not become interactive on hover');
+  await wait(4600);
+  assert.equal(await evaluate('__pet.interactive'),true,'Stationary hover lost interactivity');
+  await mouse('mousePressed', x, y, true);
+  await mouse('mouseReleased', x, y, false);
+  await until(()=>evaluate("__pet.brain.state==='pet'"),'First stationary-hover click did not pet the cat');
+  await evaluate("__pet.brain.x=0; __pet.brain.y=0; __pet.brain.setState('sit',120)");
+  await mouse('mouseMoved', Math.max(8,x-200), Math.max(8,y-150), false);
+  await until(()=>evaluate('!__pet.interactive'),'Transparent desktop outside the cat intercepted the mouse');
   await mouse('mouseMoved', x, y, false);
   await mouse('mousePressed', x, y, true);
   await until(async () => { const s=await inspect(); return s.state==='drag' && s.sprite==='drag_1'; }, 'Mouse down did not render lifted pose');
-  await mouse('mouseMoved', x + 105, y - 170, true);
-  const right=await until(async () => { const s=await inspect(out ? 'right' : ''); return s.x > 1 && s.y > 1 && s.roll < -0.009 && s; }, 'Right drag did not follow and lean');
-  await mouse('mouseMoved', x - 105, y - 170, true);
-  const left=await until(async () => { const s=await inspect(out ? 'left' : ''); return s.x < -1 && s.y > 1 && s.roll > 0.009 && s; }, 'Left drag did not follow and lean');
-  save('Aria-drag-right.png',right); save('Aria-drag-left.png',left);
-  await mouse('mouseReleased', x - 105, y - 170, false);
+  const dims=await evaluate('({width:innerWidth,height:innerHeight})');
+  const swing=Math.min(150,Math.round(dims.width*.21)), up=Math.min(170,Math.round(dims.height*.24));
+  const yHeld=Math.max(30,y-up);
+  const sample=async(direction,from,to) => {
+    const sign=direction==='right'?1:-1;
+    let found=null;
+    const states=[];
+    for(let i=1;i<=12;i++){
+      const at=Math.round(from+(to-from)*i/12);
+      await mouse('mouseMoved',at,yHeld,true);
+      // Lean is a transient response to velocity; observe the moving sprite frame, not a stationary pose seconds later.
+      await evaluate('new Promise(requestAnimationFrame)');
+      const s=await inspect(out?direction:'');states.push({x:s.x,y:s.y,roll:s.roll,state:s.state,sprite:s.sprite});
+      if(s.state==='drag'&&s.sprite==='drag_1'&&sign*s.x>1&&s.y>1&&sign*s.roll<-.009&&!found)found=s;
+    }
+    const events=found?[]:await evaluate('window.__dragQA');
+    assert.ok(found,direction+' drag did not follow and lean: '+JSON.stringify({states,events}));
+    return found;
+  };
+  const right=await sample('right',x,x+swing);
+  const left=await sample('left',x+swing,x-swing);
+  save('Aria-drag-right.png',right);save('Aria-drag-left.png',left);
+  await mouse('mouseReleased', x-swing, yHeld, false);
   const fall=await until(async () => { const s=await inspect(); return s.state==='fall' && s.sprite==='pounce_2' && s; }, 'Mouse release did not render falling frame');
   const landed=await until(async () => { const s=await inspect(); return s.state==='sit' && s.y===0 && s; },'Cat did not return to desktop');
   assert.equal(landed.roll,0); assert.equal(landed.scale,1);
   for(let i=0;i<5;i++){ await wait(35); const s=await inspect(); assert.equal(s.y,0); assert.equal(s.scale,1); }
-  console.log(JSON.stringify({right,left,fall,landed},null,2));
+  const ghost = () => evaluate("document.querySelector('#desktop-nest-preview').hidden");
+  const savedNest = () => evaluate('window.pet.getPetSettings().then(settings=>settings.nest)');
+  const initiallySaved = await savedNest();
+  assert.equal(await ghost(), true);
+  const landedAt = await evaluate(`(() => {
+    const {cat, camera} = __pet;
+    const p = cat.root.getWorldPosition(cat.root.position.clone());
+    p.y += .62;
+    p.project(camera);
+    return {x:Math.round((p.x*.5+.5)*innerWidth), y:Math.round((.5-p.y*.5)*innerHeight)};
+  })()`);
+  await mouse('mouseMoved', landedAt.x, landedAt.y, false);
+  await mouse('mousePressed', landedAt.x, landedAt.y, true);
+  await mouse('mouseMoved', 12, Math.round(y / 2), true);
+  await until(async () => !(await ghost()), 'Edge drag did not show nest preview');
+  assert.deepEqual(await savedNest(), initiallySaved);
+  await mouse('mouseMoved', x, Math.round(y / 2), true);
+  await until(ghost, 'Nest preview did not clear away from edge');
+  await mouse('mouseMoved', 12, Math.round(y / 2), true);
+  await until(async () => !(await ghost()), 'Returning to edge did not redraw preview');
+  await mouse('mouseReleased', 12, Math.round(y / 2), false);
+  await until(ghost, 'Nest preview did not clear on release');
+  const nest = await until(async () => {
+    const placed = await savedNest();
+    return placed?.edge === 'left' && placed;
+  }, 'Valid edge drop was not saved');
+  // While unpaired, the settings entry should be reachable from the cat
+  // with a single context-menu gesture and a direct button, not via the tray.
+  await until(()=>evaluate("__pet.brain.state==='sit' && !__pet.brain.dragging && __pet.brain.y===0"),'Nest cat did not settle before right-click');
+  const center=await evaluate(`(() => {
+    const {cat,camera}=__pet;
+    const q=cat.quad;const uv=q.material.map.userData.hitBounds;
+    const p=cat.root.position.clone().set(((uv.left+uv.right)/2-.5)*q.geometry.parameters.width,((uv.bottom+uv.top)/2-.5)*q.geometry.parameters.height,0).applyMatrix4(q.matrixWorld).project(camera);
+    return {x:Math.round((p.x*.5+.5)*innerWidth),y:Math.round((.5-p.y*.5)*innerHeight)};
+  })()`);
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',...center,button:'none',buttons:0,clickCount:0});
+  await until(()=>evaluate('__pet.interactive'),'Settled cat did not become interactive at right-click point');
+  await call('Input.dispatchMouseEvent',{type:'mousePressed',...center,button:'right',buttons:2,clickCount:1});
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',...center,button:'right',buttons:0,clickCount:1});
+  const settingsButton=await until(()=>evaluate(`(() => {
+    const m=document.getElementById('cat-signal-menu'), b=m?.querySelector('[data-settings]');
+    if(m?.hidden || !b || !b.getClientRects().length)return false;
+    const r=b.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};
+  })()`),'Right-click settings unavailable on unpaired cat').catch(async error=>{throw Error(error.message+' | '+JSON.stringify(await evaluate(`({state:__pet.brain.state,interactive:__pet.interactive,menu:document.getElementById('cat-signal-menu')?.outerHTML,events:window.__dragQA?.slice(-12)})`)))});
+  await mouse('mouseMoved',settingsButton.x,settingsButton.y,false);
+  await mouse('mousePressed',settingsButton.x,settingsButton.y,true);
+  await mouse('mouseReleased',settingsButton.x,settingsButton.y,false);
+  await until(async()=>{const p=await(await fetch('http://127.0.0.1:'+port+'/json')).json();return p.some(v=>v.type==='page'&&v.url.endsWith('/renderer/settings.html'));},'One settings click did not open the settings window');
+  if(out) {
+    const targetSettings=await until(async()=> {
+      const pages=await(await fetch('http://127.0.0.1:'+port+'/json')).json();
+      return pages.find(v=>v.type==='page'&&v.url.endsWith('/renderer/settings.html'));
+    },'Settings target missing');
+    const settingsWs=new WebSocket(targetSettings.webSocketDebuggerUrl);
+    await new Promise((resolve,reject)=>{settingsWs.addEventListener('open',resolve,{once:true});settingsWs.addEventListener('error',reject,{once:true})});
+    let srid=0;
+    const invoke=(method,params={})=>new Promise((resolve,reject)=>{
+      const id=++srid;
+      const listen=e=>{const v=JSON.parse(e.data);if(v.id!==id)return;clearTimeout(timer);settingsWs.removeEventListener('message',listen);v.error?reject(Error(v.error.message)):resolve(v.result)};
+      const timer=setTimeout(()=>{settingsWs.removeEventListener('message',listen);reject(Error(method+' timed out'))},12000);
+      settingsWs.addEventListener('message',listen);settingsWs.send(JSON.stringify({id,method,params}));
+    });
+    try {
+      await until(async()=>{const r=await invoke('Runtime.evaluate',{expression:"Boolean(state?.version && document.getElementById('openAtLogin').checked)",returnByValue:true});return r.result.value},'Settings not rendered, ready for screenshot');
+      await invoke('Page.bringToFront');
+      await wait(500);
+      let png;
+      try { png=(await invoke('Page.captureScreenshot',{format:'png',fromSurface:true,captureBeyondViewport:false})).data; }
+      catch(error) {
+        console.warn('CDP settings screenshot unavailable; using actual isolated runner desktop capture:',error.message);
+        const {result}=await invoke('Runtime.evaluate',{expression:'({x:screenX,y:screenY,w:outerWidth,h:outerHeight,dpr:devicePixelRatio})',returnByValue:true});
+        const {x,y,w,h,dpr}=result.value;
+        const [sx,sy,sw,sh]=[x,y,w,h].map(n=>Math.round(n*dpr));
+        const filename=join(out,'aria-settings-compact.png');
+        const script=`Add-Type -AssemblyName System.Drawing; $bmp=New-Object System.Drawing.Bitmap(${sw},${sh}); $g=[System.Drawing.Graphics]::FromImage($bmp); try { $g.CopyFromScreen(${sx},${sy},0,0,$bmp.Size); $bmp.Save('${filename.replaceAll("'","''")}',[System.Drawing.Imaging.ImageFormat]::Png) } finally { $g.Dispose(); $bmp.Dispose() }`;
+        execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{timeout:10000});
+      }
+      if(png)writeFileSync(join(out,'aria-settings-compact.png'),Buffer.from(png,'base64'));
+    } finally {settingsWs.close()}
+  }
+  console.log(JSON.stringify({right,left,fall,landed,nest,stationaryHoverFirstClick:true,unpairedSettingsOpened:true},null,2));
 } finally {
   ws.close();
 }

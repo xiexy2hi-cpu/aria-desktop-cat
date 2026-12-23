@@ -99,6 +99,13 @@ test('nest records are validated and round-trip via settings through a renderer 
   assert.deepEqual(state.nest,{edge:'top',position:0.752});
   ctx=instance();
   assert.deepEqual(JSON.parse(JSON.stringify(handlers.get('get-pet-settings')(sender).nest)),state.nest);
+  assert.equal(handlers.get('get-pet-settings')(sender).nestOccupied,true);
+  listeners.get('desktop-nest-place')({sender:settings,senderFrame:settings.mainFrame},state.nest,false);
+  assert.equal(handlers.get('get-pet-settings')(sender).nestOccupied,true);
+  listeners.get('desktop-nest-place')(sender,state.nest,false);
+  ctx=instance();
+  assert.equal(handlers.get('get-pet-settings')(sender).nestOccupied,false);
+  assert.deepEqual(JSON.parse(JSON.stringify(handlers.get('get-pet-settings')(sender).nest)),state.nest);
   vm.runInContext('fullscreenProbe=()=>true;updateFullscreen();',ctx);
   assert.equal(shown,false);
   vm.runInContext('fullscreenProbe=()=>false;updateFullscreen();',ctx);

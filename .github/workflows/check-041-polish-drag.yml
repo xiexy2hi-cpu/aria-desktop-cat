@@ -1,7 +1,7 @@
-name: Validate Aria pairing UX candidate
+name: Validate Aria drag animation
 on:
   push:
-    branches: [test/aria-pair-feedback]
+    branches: [test/aria-041-polish]
 permissions:
   contents: read
 jobs:
@@ -14,11 +14,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - name: Run regression tests
         shell: pwsh
-        run: node --test tests/pet-startup.test.cjs tests/drag.test.cjs tests/cuddle-receipt.test.cjs
+        run: node --test "tests/*.test.*"
       - run: npm ci
       - run: npm run dist -- --publish never
       - name: Drive the installed pet from pointer input
@@ -30,19 +30,34 @@ jobs:
           $setup = Start-Process -FilePath $file.FullName -ArgumentList '/S', "/D=$install" -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "Installer failed: $($setup.ExitCode)" }
           $profile = Join-Path $env:RUNNER_TEMP 'AriaDragProfile'
-          $env:ARIA_DEBUG_SETTINGS = '1'
           $process = Start-Process -FilePath (Join-Path $install 'Aria.exe') -ArgumentList '--aria-pair-test', ('--user-data-dir="{0}"' -f $profile), '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9241' -PassThru
           try {
-            node scripts/test-packaged-pair-settings.mjs
-            if ($LASTEXITCODE -ne 0) { throw 'Packaged settings UI failed' }
+            $env:ARIA_DRAG_SHOTS = Join-Path $env:GITHUB_WORKSPACE "drag-shots"
             node scripts/test-packaged-drag.mjs
-            if ($LASTEXITCODE -ne 0) { throw 'Packaged drag regression failed' }
+            if ($LASTEXITCODE -ne 0) { throw 'Packaged drag playback failed' }
           } finally {
             if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
           }
+          node scripts/test-packaged-shortcut.mjs (Join-Path $install 'Aria.exe') 9261
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged desktop shortcut regression failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Aria-pair-feedback-Windows-candidate
-          path: dist/Aria-*-Setup.exe
+          name: Aria-drag-Windows-candidate
+          path: |
+            dist/Aria-*-Setup.exe
+            dist/Aria-*-Setup.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aria-drag-Windows-screenshots
+          path: drag-shots/*.png
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aria-Windows-trial-app-asar
+          path: dist/win-unpacked/resources/app.asar
           if-no-files-found: error
           retention-days: 7

@@ -1,8 +1,13 @@
+import { placeBubbles } from './bubble-layout.mjs';
+import { makeDesktopPairControls } from './desktop-pair.mjs';
+import { placeDesktopPhone } from './phone-layout.mjs';
 import * as THREE from 'three';
 import { createFramesCat } from './catFrames.js';
 import { PetBrain } from './behavior.js';
 import { Sound } from './audio.js';
-import { edgeDrop, nestWorld } from './nest.mjs';
+import { nestDrop, nestWorld } from './nest.mjs';
+import { mountNestPreview, nestLift, paintNest } from './nest-preview.mjs';
+import { makeSignalMenu, signalLabels } from './signals-menu.mjs';
 
 const canvas = document.getElementById('stage');
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: false, powerPreference: 'high-performance' });
@@ -49,6 +54,11 @@ let interactive = false;
 let silentNow = false;
 let nestAnchor = null;
 let nestAt = null;
+let nestOccupied = false;
+const nestPad = document.getElementById('desktop-nest');
+const nestFront = document.getElementById('nest-front');
+const nestContact = document.getElementById('nest-contact');
+const nestPreview = mountNestPreview(nestPad, (x, lift) => worldToScreen(x, lift - petLayer.position.y));
 
 function layout() {
   const w = window.innerWidth;
@@ -68,55 +78,31 @@ function layout() {
   camera.updateMatrixWorld(true);
   brain.setBounds(halfW - 0.9);
   layoutNest();
+  nestPreview.hide();
 }
 
 function layoutNest() {
   nestAt = nestWorld(nestAnchor, brain.bounds, innerHeight, ppu);
+  brain.setNestHome(nestOccupied ? nestAt?.x ?? null : null);
   // Give the raised bed's front wall room below the cat's feet at the taskbar.
-  const base = Math.max(4, innerHeight * 0.006);
-  const bedClearance = Math.max(0, Math.ceil(ppu * 0.45) * 0.25 + 2 - base);
-  petLayer.position.y = nestAt ? Math.max(nestAt.y, bedClearance / ppu) : 0;
-  const pad = document.getElementById('desktop-nest');
-  if (!pad) return;
-  pad.hidden = !nestAt;
-  if (nestAt) {
-    const p = worldToScreen(nestAt.x, 0);
-    pad.style.left = p.x + 'px';
-    pad.style.top = p.y + 'px';
-    pad.style.width = Math.ceil(ppu * 1.78) + 'px';
-    pad.style.height = Math.ceil(ppu * 0.45) + 'px';
-  }
+  const lift = nestLift(nestAt, innerHeight, ppu);
+  petLayer.position.y = nestOccupied ? lift : 0;
+  const point = nestAt && worldToScreen(nestAt.x, lift - petLayer.position.y);
+  paintNest(nestPad, nestAt, point, ppu);
+  paintNest(nestFront, nestAt, point, ppu);
 }
 
-function assignNest(anchor, initial = false) {
+function assignNest(anchor, initial = false, occupied = Boolean(anchor)) {
   const worldY = brain.y + petLayer.position.y;
   nestAnchor = anchor;
+  nestOccupied = occupied;
   layoutNest();
-  if (nestAt) brain.x = nestAt.x;
+  if (nestOccupied && nestAt) brain.x = nestAt.x;
   brain.y = initial ? 0 : Math.max(0, worldY - petLayer.position.y);
   brain.pose.x = brain.x;
   brain.pose.y = brain.y;
 }
 
-function keepNearNest(dt) {
-  if (!nestAt || grab || brain.state === 'fall') return;
-  const lo = Math.max(-brain.bounds, nestAt.x - 0.85);
-  const hi = Math.min(brain.bounds, nestAt.x + 0.85);
-  const clipped = Math.min(hi, Math.max(lo, brain.x));
-  if (clipped !== brain.x) {
-    const diff = clipped - brain.x;
-    const speed = Math.min(1, dt * 4);
-    brain.x = Math.abs(diff) < 0.025 ? clipped : brain.x + diff * speed;
-    brain.pose.x = brain.x;
-    if (brain.state === 'walk' || brain.state === 'run') brain.dir = Math.sign(diff);
-  } else if (brain.state === 'sleep' || brain.state === 'nap') {
-    // The nest stays visible, and sleepy Aria gradually settles into it.
-    brain.x += (nestAt.x - brain.x) * Math.min(1, dt * 2);
-    brain.pose.x = brain.x;
-  }
-}
-
-// ---------------- 屏幕/世界坐标 ----------------
 function worldToScreen(x, y) {
   const v = new THREE.Vector3(x, y + petLayer.position.y, 0).project(camera);
   return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight };
@@ -128,84 +114,130 @@ function screenToWorld(px, py) {
   return { x: v.x, y: v.y - petLayer.position.y };
 }
 
+const hitRay = new THREE.Raycaster();
+const hitNdc = new THREE.Vector2();
 function catHit(px, py) {
-  if (!cat.root.visible) return false;
-  const s = worldToScreen(cat.root.position.x, cat.root.position.y + 0.62);
-  return Math.abs(px - s.x) < 0.60 * ppu && Math.abs(py - s.y) < 0.66 * ppu;
+  if (!cat.ready || !cat.root.visible || !cat.quad.material.map) return false;
+  if (!Number.isFinite(px) || !Number.isFinite(py) || px < 0 || py < 0 ||
+      px >= innerWidth || py >= innerHeight) return false;
+  // Hit the current transformed sprite, not yesterday's fixed standing-cat box.
+  // Transparent image margins remain click-through, including lying cat frames.
+  hitNdc.set(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2);
+  hitRay.setFromCamera(hitNdc, camera);
+  const hit = hitRay.intersectObject(cat.quad, false)[0];
+  if (!hit?.uv) return false;
+  const b = cat.quad.material.map.userData.hitBounds;
+  if (!b) return hit.uv.x >= .05 && hit.uv.x <= .95 && hit.uv.y >= .05 && hit.uv.y <= .95;
+  const pad = .018;
+  return hit.uv.x >= b.left - pad && hit.uv.x <= b.right + pad &&
+    hit.uv.y >= b.bottom - pad && hit.uv.y <= b.top + pad;
 }
 
 const phone = document.getElementById('pair-phone');
+const desktopPairControls = makeDesktopPairControls({ doc: document, api: window.pet, phone, onInvite: copyDesktopInvite });
 const phoneSpeech = document.getElementById('pair-phone-speech');
 let desktopPairKnown = false;
 let desktopPaired = false;
 let phoneBusy = false;
+let phoneSpot = null;
+let phoneLayoutKey = '';
 let speechUntil = 0;
 const phoneMessages = {
-  copied: '配对码已复制好了，喵！',
-  paired: '已经配对好啦，喵！',
-  busy: '邀请正在准备，等一下喵。',
-  'create-failed': '还没生成配对码，检查网络后再试喵。',
-  'copy-failed': '这次没复制成功，再点一下喵。',
+  copied: '邀请复制好啦！整段发给 TA，我在这儿等。',
+  paired: '找到 TA 啦！',
+  busy: '等我一下，邀请还没准备好。',
+  'create-failed': '没能准备好邀请，等会儿再点一下。',
+  'copy-failed': '没复制好，再点一下电话试试。',
 };
 function setDesktopInviteState(value) {
   if (typeof value?.paired !== 'boolean') return;
+  if (desktopPairKnown && desktopPaired !== value.paired) phoneSpot = null;
+  if (desktopPairKnown && !desktopPaired && value.paired) {
+    phoneSpeechLine('找到 TA 啦！你们可以试着贴贴。', 4200, 'pair-ready');
+  }
+  if (!value.paired) {
+    pairTestFlow = false;
+    if (phoneSpeech?.dataset.kind === 'pair-ready') dismissPhoneSpeech();
+  }
   desktopPairKnown = true;
   desktopPaired = value.paired;
+  desktopPairControls.setPairState(value);
 }
 function phoneHit(px, py) {
+  if (desktopPairControls.hit(px, py)) return true;
   if (!phone || phone.hidden) return false;
   const box = phone.getBoundingClientRect();
   return px >= box.left && px < box.right && py >= box.top && py < box.bottom;
 }
-function phoneSpeechLine(text, duration) {
+function dismissPhoneSpeech() {
   if (!phoneSpeech) return;
+  phoneSpeech.hidden = true;
+  phoneSpeech.textContent = '';
+  delete phoneSpeech.dataset.kind;
+  speechUntil = 0;
+}
+function phoneSpeechLine(text, duration, kind = 'note') {
+  if (!phoneSpeech) return;
+  phoneSpeech.dataset.deferred = 'false';
+  phoneSpeech.dataset.kind = kind;
   phoneSpeech.textContent = text;
   phoneSpeech.hidden = false;
   speechUntil = performance.now() + duration;
 }
 function tickDesktopPhone() {
   if (!phone || !phoneSpeech) return;
-  phone.hidden = !desktopPairKnown || desktopPaired || !!grab || !cat.ready || !cat.root.visible;
+  // Pairing is available on the bare desktop, before a nest is created,
+  // while it is empty, and after a cat leaves it. Hide only if paired,
+  // not yet known, the pet is hidden, or briefly while a drag owns input.
+  phone.hidden = !desktopPairKnown || desktopPaired || !!grab || !cat.root.visible;
   if (!phone.hidden) {
-    // Keep the phone by the nest even when the cat wanders. Without a nest,
-    // it follows the cat so pairing is discoverable on the first launch.
-    const pt = nestAt ? worldToScreen(nestAt.x, 0.25)
-      : worldToScreen(cat.root.position.x, cat.root.position.y + .37);
-    const gap = (nestAt ? .96 : .73) * ppu;
+    const nestBox = nestAt && !nestPad.hidden ? nestPad.getBoundingClientRect() : null;
     const { offsetWidth: width, offsetHeight: height } = phone;
-    const dx = pt.x + gap + width + 6 < innerWidth ? gap : -gap - width;
-    phone.style.left = Math.round(Math.max(6, Math.min(innerWidth - width - 6, pt.x + dx))) + 'px';
-    phone.style.top = Math.round(Math.max(6, Math.min(innerHeight - height - 2, pt.y - height / 2))) + 'px';
+    const key = [innerWidth,innerHeight,ppu,width,height,nestBox?.left,nestBox?.top].join(':');
+    if (key !== phoneLayoutKey) phoneSpot = null;
+    phoneLayoutKey = key;
+    phoneSpot = placeDesktopPhone({
+      width:innerWidth, height:innerHeight, phoneWidth:width, phoneHeight:height,
+      cat: renderedCatBounds(), nest:nestBox, previous:phoneSpot,
+    });
+    phone.style.left = phoneSpot.left + 'px';
+    phone.style.top = phoneSpot.top + 'px';
   }
+  desktopPairControls.update({
+    phoneBox: phone.hidden ? null : phone.getBoundingClientRect(),
+    catPoint: worldToScreen(cat.root.position.x, cat.root.position.y + 1.55),
+    catVisible: cat.root.visible && !grab,
+    width: innerWidth, height: innerHeight,
+  });
   if (speechUntil && performance.now() >= speechUntil) {
-    phoneSpeech.hidden = true;
-    speechUntil = 0;
-  }
-  if (!phoneSpeech.hidden) {
-    const p = worldToScreen(cat.root.position.x, cat.root.position.y + 1.55);
-    const left = Math.round(Math.max(8, Math.min(innerWidth - phoneSpeech.offsetWidth - 8, p.x - phoneSpeech.offsetWidth / 2)));
-    phoneSpeech.style.left = left + 'px';
-    phoneSpeech.style.top = Math.round(Math.max(8, p.y - phoneSpeech.offsetHeight - 8)) + 'px';
-    phoneSpeech.style.setProperty('--tail-x', Math.round(Math.max(12, Math.min(phoneSpeech.offsetWidth - 12, p.x - left))) + 'px');
+    dismissPhoneSpeech();
   }
 }
 
-phone?.addEventListener('click', async () => {
+phone?.addEventListener('click', () => {
+  if (phoneBusy || phone.hidden || grab) return;
+  dismissSignalMenu();
+  desktopPairControls.toggleMenu();
+  refreshPointerInteraction();
+});
+async function copyDesktopInvite() {
   if (phoneBusy || phone.hidden || grab || !window.pet?.copyDesktopInvite) return;
   phoneBusy = true;
   phone.disabled = true;
-  phoneSpeechLine('在准备配对邀请，喵…', 12_000);
+  phoneSpeechLine('我来写一份贴贴邀请…', 12_000);
   try {
     const result = await window.pet.copyDesktopInvite();
-    phoneSpeechLine(phoneMessages[result?.status] || phoneMessages['create-failed'], 3800);
+    if (!desktopPaired) {
+      phoneSpeechLine(phoneMessages[result?.status] || phoneMessages['create-failed'], 5500);
+    }
     if (result?.status === 'paired') setDesktopInviteState({ paired: true });
   } catch {
-    phoneSpeechLine(phoneMessages['create-failed'], 3800);
+    if (!desktopPaired) phoneSpeechLine(phoneMessages['create-failed'], 3800);
   } finally {
     phoneBusy = false;
     phone.disabled = false;
   }
-});
+}
 
 function setInteractive(v) {
   if (v === interactive) return;
@@ -213,9 +245,19 @@ function setInteractive(v) {
   window.pet?.setInteractive(v);
 }
 
+const signalMenu = makeSignalMenu(document, (signal) => {
+  if (desktopPaired) window.pet?.sendCuddleSignal?.(signal);
+  refreshPointerInteraction();
+}, () => {
+  refreshPointerInteraction();
+  window.pet?.openDesktopSettings?.();
+});
+
 // ---------------- 输入 ----------------
 let grab = null;
 const DRAG_THRESHOLD = 6;
+const lastPointer = { x: -1, y: -1, inside: false };
+let pointerRevision = 0;
 let lastCuddleSentAt = 0;
 
 function sendLocalCuddle() {
@@ -225,25 +267,57 @@ function sendLocalCuddle() {
   window.pet?.sendCuddle?.();
 }
 
-function moveGrab(e) {
+function moveGrab(e, showPreview = true) {
   if (!grab.moved && Math.hypot(e.clientX - grab.px, e.clientY - grab.py) < DRAG_THRESHOLD) return;
   grab.moved = true;
   const w = screenToWorld(e.clientX, e.clientY);
   brain.x = Math.max(-brain.bounds, Math.min(brain.bounds, w.x + grab.offsetX));
   brain.y = Math.max(0, w.y + grab.offsetY);
+  if (showPreview) nestPreview.move(e.clientX, e.clientY, innerWidth, innerHeight, ppu, brain.bounds);
+}
+
+function rememberPointer(e) {
+  if (!Number.isFinite(e.clientX) || !Number.isFinite(e.clientY)) return;
+  lastPointer.x = e.clientX;
+  lastPointer.y = e.clientY;
+  lastPointer.inside = e.clientX >= 0 && e.clientY >= 0 &&
+    e.clientX < innerWidth && e.clientY < innerHeight;
+  pointerRevision++;
+}
+
+function refreshPointerInteraction() {
+  if (grab) { setInteractive(true); return; }
+  if (!lastPointer.inside) { signalMenu.close(); setInteractive(false); return; }
+  const {x, y} = lastPointer;
+  if (signalMenu.isOpen() && !signalMenu.inZone(x, y)) signalMenu.close();
+  setInteractive(signalMenu.isOpen() || catHit(x, y) || phoneHit(x, y));
 }
 
 window.addEventListener('pointermove', (e) => {
+  if (grab && grab.id !== e.pointerId) return;
+  rememberPointer(e);
   if (grab) {
-    if (grab.id !== e.pointerId) return;
+    if (typeof e.buttons === 'number' && !(e.buttons & 1)) {
+      endGrab(e, true);
+      return;
+    }
     moveGrab(e);
     setInteractive(true);
     return;
   }
-  setInteractive(catHit(e.clientX, e.clientY) || phoneHit(e.clientX, e.clientY));
+  desktopPairControls.pointerMoved(e.clientX,e.clientY,e.target);
+  if (desktopPairControls.containsTarget(e.target)) setInteractive(true);
+  else refreshPointerInteraction();
 });
 
 window.addEventListener('pointerdown', (e) => {
+  rememberPointer(e);
+  // Native hit testing can briefly lag a newly shown control. A delivered
+  // event targeting the actual label/form is definitive, not a cat press.
+  if (desktopPairControls.containsTarget(e.target)) { setInteractive(true); return; }
+  if (!phoneHit(e.clientX,e.clientY)) desktopPairControls.dismiss();
+  if (signalMenu.contains(e.target)) return;
+  if (e.button === 0) signalMenu.close();
   if (grab || e.button !== 0 || phoneHit(e.clientX, e.clientY) || !catHit(e.clientX, e.clientY)) return;
   const w = screenToWorld(e.clientX, e.clientY);
   grab = {
@@ -260,76 +334,159 @@ window.addEventListener('pointerdown', (e) => {
 
 function endGrab(e, cancelled = false) {
   if (!grab || (e.pointerId != null && grab.id !== e.pointerId)) return;
-  if (!cancelled) moveGrab(e);
-  const moved = grab.moved;
+  rememberPointer(e);
+  if (!cancelled) moveGrab(e, false);
+  nestPreview.hide();
+  const { moved, captureInterrupted } = grab;
   grab = null;
-  if (!cancelled && !moved) {
+  if (!cancelled && !moved && !captureInterrupted) {
     brain.dragging = false;
     brain.pet();
     sendLocalCuddle();
   } else {
-    const anchor = !cancelled && moved && edgeDrop(e.clientX, e.clientY, window.innerWidth, window.innerHeight, ppu);
-    if (anchor) {
-      assignNest(anchor);
-      window.pet?.saveNest?.(anchor);
+    if (!cancelled && moved) {
+      const box = nestAt && nestPad.getBoundingClientRect();
+      const point = { x: e.clientX, y: e.clientY };
+      const placement = nestDrop(point, innerWidth, innerHeight, ppu, box);
+      if (placement?.anchor) {
+        assignNest(placement.anchor);
+        window.pet?.saveNest?.(placement.anchor);
+      } else if (placement && nestAnchor && placement.occupied !== nestOccupied) {
+        assignNest(nestAnchor, false, placement.occupied);
+        window.pet?.saveNest?.(nestAnchor, placement.occupied);
+      }
     }
+    if (nestOccupied && nestAt) brain.x = nestAt.x;
     brain.drop();
   }
-  setInteractive(!cancelled && catHit(e.clientX, e.clientY));
+  refreshPointerInteraction();
 }
 
 window.addEventListener('pointerup', (e) => endGrab(e));
 window.addEventListener('pointercancel', (e) => endGrab(e, true));
-window.addEventListener('lostpointercapture', (e) => endGrab(e, true));
+window.addEventListener('lostpointercapture', (e) => {
+  if (!grab || grab.id !== e.pointerId) return;
+  // Chromium can briefly release capture even while the left button remains held.
+  // The full-screen canvas still receives pointer moves. Cancel if the press is gone
+  // (or on blur/cancel), and never turn an interrupted press into a social action.
+  if (e.buttons & 1) {
+    grab.captureInterrupted = true;
+    return;
+  }
+  endGrab(e, true);
+});
 window.addEventListener('blur', (e) => endGrab(e, true));
 
+window.addEventListener('contextmenu', (e) => {
+  if (signalMenu.contains(e.target)) { e.preventDefault(); return; }
+  if (grab || !cat.ready || !catHit(e.clientX, e.clientY)) return;
+  desktopPairControls.dismiss();
+  rememberPointer(e);
+  e.preventDefault();
+  const bounds = renderedCatBounds();
+  signalMenu.open({ width: window.innerWidth, height: window.innerHeight },
+    { x: (bounds.left+bounds.right)/2, ...bounds }, { paired: desktopPaired });
+  setInteractive(true);
+});
+function dismissSignalMenu() {
+  if (!signalMenu.isOpen()) return;
+  signalMenu.close();
+  refreshPointerInteraction();
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && desktopPairControls.dismiss(true)) {
+    e.preventDefault();
+    refreshPointerInteraction();
+    return;
+  }
+  if (e.key === 'Escape' && signalMenu.isOpen()) {
+    e.preventDefault();
+    dismissSignalMenu();
+  }
+});
+window.addEventListener('blur', () => {
+  // Windows can blur the transparent overlay while crossing the small gap
+  // to another label. Genuine outside movement/click still dismisses it.
+  if (!desktopPairControls.menuAt(lastPointer.x,lastPointer.y)) desktopPairControls.dismissMenu();
+  dismissSignalMenu();
+});
+window.addEventListener('resize', () => { desktopPairControls.dismissMenu(); dismissSignalMenu(); });
+
 window.addEventListener('dblclick', (e) => {
-  if (!phoneHit(e.clientX, e.clientY) && catHit(e.clientX, e.clientY)) brain.cuddle();
+  if (!signalMenu.contains(e.target) && !phoneHit(e.clientX, e.clientY) && catHit(e.clientX, e.clientY)) brain.cuddle();
 });
 
 // 鼠标离开窗口时兜底恢复穿透
-window.addEventListener('pointerleave', () => {
-  if (!grab) setInteractive(false);
+window.addEventListener('pointerleave', (e) => {
+  nestPreview.hide();
+  signalMenu.close();
+  // A native leave at the transparent gap is not a departure from the menu.
+  // Preserve the input gate until an actual move outside the corridor.
+  const withinViewport=e.clientX >= 0 && e.clientY >= 0 && e.clientX < innerWidth && e.clientY < innerHeight;
+  if (desktopPairControls.menuAt(e.clientX,e.clientY,e.relatedTarget) ||
+      (withinViewport && desktopPairControls.menuAt(lastPointer.x,lastPointer.y))) {
+    setInteractive(true);
+    return;
+  }
+  desktopPairControls.dismissMenu();
+  lastPointer.inside = false;
+  pointerRevision++;
+  refreshPointerInteraction();
+  if (!grab) seedPointer();
 });
-setInterval(() => {
-  if (!interactive) return;
-  if (grab || phoneHit(lastPointer.x, lastPointer.y)) return;
-  setInteractive(false);
-}, 4000);
 
 // ---------------- 与主进程通信 ----------------
 // 托盘/主进程下发的命令：集中在这里，便于测试时直接调用
 const incomingReceipts = new Set();
-const signalLabels = new Map([
-  ['miss-you', { tag: '想你', art: '♥ 想你' }],
-  ['cheer', { tag: '加油', art: '✦ 加油' }],
-  ['goodnight', { tag: '晚安', art: '☾ 晚安' }],
-]);
-const resultLabels = {
-  sending: '正在发送贴贴…', received: 'TA 已收到',
-  'peer-offline': 'TA 不在线，未扣次数', 'local-offline': '本机未连上，未发送',
-  limit: '免费次数已用完', busy: '上一条贴贴还在发送',
-  unpaired: '还没配对', paused: '贴贴同步已暂停',
-  'test-used': '本机已用过免费测试', 'peer-upgrade': '请让 TA 更新 Aria 后再测试',
-  forwarded: '已转发，旧版无法确认收到', unconfirmed: '未确认送达，请查看剩余次数',
-};
+const resultLabels = Object.freeze({
+  sending: '小猫正在带话…',
+  received: 'TA 已收到',
+  forwarded: '暗号寄出啦，还没收到回音。',
+  unconfirmed: '还没确认送到，先看看剩余次数再试。',
+  'peer-upgrade': 'TA 的小猫还没学会这个暗号，提醒 TA 更新一下吧。',
+  busy: '上一条还在等回音，先等等。',
+  paused: '贴贴已暂停，可在设置里打开。',
+  'test-used': '这台电脑的免费试贴已用过，仍可正常贴贴。',
+  'local-offline': '我这边没连上，这次没送出，连好再试。',
+  'peer-offline': 'TA 的小猫不在线，这次没扣次数。',
+  'not-rendered': 'TA 的小猫不方便接信，这次没扣次数。',
+  limit: '免费贴贴次数用完啦，去设置里解锁吧。',
+  unpaired: '还没配对，先请一只小猫来作伴吧。',
+});
 let resultUntil = 0;
+// Preserve pairing information during the same explicit free trial, not unrelated signals.
+let pairTestFlow = false;
 function showTouchResult(value) {
   const bubble = document.getElementById('touch-result');
-  if (!bubble || !resultLabels[value?.status]) return;
-  const signal = signalLabels.get(value.signal);
-  bubble.textContent = value.test && value.status === 'received'
-    ? '测试成功，未扣次数'
-    : signal && value.status === 'sending'
-      ? `正在发送「${signal.tag}」…`
-      : signal && value.status === 'received'
-        ? `TA 已收到「${signal.tag}」`
-        : signal && value.status === 'peer-upgrade'
-          ? 'TA 需要更新 Aria 才能收到暗号'
-          : resultLabels[value.status];
-  bubble.dataset.kind = value.status;
+  if (!bubble) return;
+  const status = value?.status;
+  const label = Object.hasOwn(resultLabels, status) ? resultLabels[status] : null;
+  if (!label) {
+    bubble.hidden = true;
+    bubble.textContent = '';
+    delete bubble.dataset.kind;
+    resultUntil = 0;
+    return;
+  }
+  const signal = signalLabels.get(value?.signal);
+  const result = status === 'received'
+    ? value.test ? '试着贴贴，成功啦！这次没扣次数。' : signal ? `TA 已收到「${signal.tag}」` : label
+    : label;
+  const pairNotice = value.test === true && phoneSpeech?.dataset.kind === 'pair-ready'
+    && !phoneSpeech.hidden && speechUntil > 0;
+  const samePairFlow = value.test === true && status !== 'unpaired' && (pairNotice || pairTestFlow);
+  if (value.test === true) {
+    pairTestFlow = samePairFlow && status === 'sending';
+    if (pairNotice) dismissPhoneSpeech();
+  }
+  // The old invitation prompt is no longer actionable; a single bubble now
+  // tells both facts and replaces progress with its confirmed outcome.
+  bubble.textContent = samePairFlow ? `找到 TA 啦！${result}` : result;
+  bubble.dataset.deferred = 'false';
+  bubble.dataset.kind = status;
   bubble.hidden = false;
-  resultUntil = performance.now() + (value.status === 'sending' ? 8100 : 3600);
+  resultUntil = performance.now() + (status === 'sending' ? 8100
+    : Math.max(3000, Math.min(5000, bubble.textContent.length * 140)));
 }
 function tickTouchResult() {
   if (!resultUntil) return;
@@ -339,9 +496,6 @@ function tickTouchResult() {
     resultUntil = 0;
     return;
   }
-  const pos = worldToScreen(cat.root.position.x, cat.root.position.y + 1.55);
-  bubble.style.left = Math.max(8, Math.min(window.innerWidth-bubble.offsetWidth-8, pos.x-bubble.offsetWidth/2)) + 'px';
-  bubble.style.top = Math.max(8, pos.y-bubble.offsetHeight-4) + 'px';
 }
 function tickTouchSignal() {
   const label = document.getElementById('touch-signal');
@@ -352,16 +506,65 @@ function tickTouchSignal() {
     label.hidden = true;
     return;
   }
-  // Position from the actual rendered cat; mirror to the other side near the edge.
-  const pos = worldToScreen(cat.root.position.x, cat.root.position.y + 1.30);
   if (label.dataset.signal !== kind) {
     label.dataset.signal = kind;
     label.textContent = signal.art;
   }
   label.hidden = false;
-  const side = pos.x + label.offsetWidth + 38 < window.innerWidth ? pos.x + 36 : pos.x - label.offsetWidth - 36;
-  label.style.left = Math.max(7, side) + 'px';
-  label.style.top = Math.max(7, pos.y - label.offsetHeight / 2) + 'px';
+}
+// Project the actual animated sprite, including drag rotation and cheer hop.
+function renderedCatBounds() {
+  const quad = cat.quad;
+  const halfW = quad.geometry.parameters.width / 2;
+  const halfH = quad.geometry.parameters.height / 2;
+  const points = [];
+  for (const x of [-halfW, halfW]) for (const y of [-halfH, halfH]) {
+    const v = new THREE.Vector3(x, y, 0).applyMatrix4(quad.matrixWorld).project(camera);
+    points.push({x:(v.x+1)*innerWidth/2, y:(1-v.y)*innerHeight/2});
+  }
+  return { left:Math.min(...points.map(p=>p.x)), right:Math.max(...points.map(p=>p.x)),
+    top:Math.min(...points.map(p=>p.y)), bottom:Math.max(...points.map(p=>p.y)) };
+}
+let lastBubbleLayout = 0;
+function tickBubbleLayout() {
+  const now = performance.now();
+  const elapsed = lastBubbleLayout ? now - lastBubbleLayout : 0;
+  lastBubbleLayout = now;
+  const result = document.getElementById('touch-result');
+  const signal = document.getElementById('touch-signal');
+  // Keep the reading time when a crowded viewport temporarily defers a notice.
+  if (resultUntil && result.dataset.deferred === 'true') resultUntil += elapsed;
+  if (speechUntil && phoneSpeech.dataset.deferred === 'true') speechUntil += elapsed;
+  tickTouchResult();
+  tickTouchSignal();
+  tickDesktopPhone();
+  const overlays = [result, phoneSpeech, signal].filter(el=>el && !el.hidden);
+  if (!overlays.length) return;
+  const bounds = renderedCatBounds();
+  const blockers = [...document.querySelectorAll(
+    '#desktop-nest,#nest-front,#desktop-nest-preview,#pair-phone,#desktop-pair-controls > *,#cat-signal-menu'
+  )].filter(el=>!el.hidden && el.offsetWidth && el.offsetHeight).map(el=>el.getBoundingClientRect());
+  const positions = placeBubbles({width:innerWidth,height:innerHeight}, bounds, blockers,
+    overlays.map(el=>({width:el.offsetWidth,height:el.offsetHeight})));
+  overlays.forEach((el,i)=>{
+    const box = positions[i];
+    el.dataset.deferred = String(!box);
+    if (!box) return;
+    el.style.left = box.left + 'px';
+    el.style.top = box.top + 'px';
+    if (el === phoneSpeech || el === result) {
+      // Show the small speech tail only on the nearest bubble with a clear
+      // downward path toward the cat; never point at another floating card.
+      const cx = (bounds.left+bounds.right)/2;
+      const clearPath = ![...positions, ...blockers].some(other => other && other !== box
+        && other.top >= box.bottom - 1 && other.top < bounds.top
+        && other.left < cx + 5 && other.right > cx - 5);
+      el.dataset.tail = clearPath && box.bottom <= bounds.top
+        && box.left < cx && box.right > cx ? 'down' : 'none';
+      el.style.setProperty('--tail-x', Math.max(14, Math.min(el.offsetWidth - 14,
+        cx - box.left)) + 'px');
+    }
+  });
 }
 function handleCommand({ cmd, value } = {}) {
   switch (cmd) {
@@ -383,17 +586,28 @@ function handleCommand({ cmd, value } = {}) {
       sendLocalCuddle();
       break;
     case 'remote-cuddle':
+      if (typeof value?.id === 'string') {
+        if (document.visibilityState !== 'visible' || cat.loadError || !cat.root.visible || grab || incomingReceipts.size) {
+          window.pet?.confirmCuddleRender?.(value.id, false);
+          break;
+        }
+        incomingReceipts.add(value.id);
+      }
       brain.remotePet(value?.signal && signalLabels.has(value.signal) ? value.signal : null);
-      if (typeof value?.id === 'string' && incomingReceipts.size < 8) incomingReceipts.add(value.id);
       break;
-    case 'desktop-invite-state':
+    case 'desktop-invite-state': {
+      const previouslyPaired = desktopPaired;
       setDesktopInviteState(value);
+      if (previouslyPaired !== desktopPaired) dismissSignalMenu();
       break;
+    }
     case 'desktop-nest-reset':
+      desktopPairControls.dismiss();
       assignNest(null);
       if (!grab && brain.y > 0) brain.drop();
       break;
     case 'cuddle-result':
+      desktopPairControls.onResult(value);
       showTouchResult(value);
       break;
     case 'meow':
@@ -428,7 +642,7 @@ async function boot() {
       scaleSetting = settings.scale;
       layout();
     }
-    if (settings.nest && !grab) assignNest(settings.nest, true);
+    if (settings.nest && !grab) assignNest(settings.nest, true, settings.nestOccupied !== false);
     if (typeof settings.mute === 'boolean') sound.muted = settings.mute;
   } catch (error) {
     console.warn('[startup] 读取外观设置失败，沿用默认值', error);
@@ -452,8 +666,14 @@ function frame() {
   }
 
   brain.update(dt, now, t);
-  keepNearNest(dt);
   cat.applyPose(dt, t);
+  if (nestAt) {
+    const offset = cat.root.position.x - nestAt.x;
+    const lift = Math.max(0, cat.root.position.y);
+    const contact = (grab || !nestOccupied) ? 0 : Math.max(0, 1 - lift * 4) * Math.max(0, 1 - Math.abs(offset) / .76);
+    nestContact.style.setProperty('--contact-opacity', contact.toFixed(2));
+    nestContact.style.setProperty('--contact-x', Math.round(ppu * offset * 1.7) + 'px');
+  }
 
   if (brain.silent !== lastSilent) {
     lastSilent = brain.silent;
@@ -461,29 +681,55 @@ function frame() {
   }
 
   renderer.render(scene, camera);
-  if (incomingReceipts.size && cat.ready && !cat.loadError && brain.state === 'cuddle') {
-    for (const id of incomingReceipts) window.pet?.confirmCuddleRender?.(id);
-    incomingReceipts.clear();
-  } else if (incomingReceipts.size && brain.state !== 'cuddle') {
-    incomingReceipts.clear();
+  if (incomingReceipts.size) {
+    const visible = document.visibilityState === 'visible' && cat.root.visible && !renderer.getContext().isContextLost();
+    const failed = !visible || brain.state !== 'cuddle' || !!cat.loadError || !!grab;
+    const rendered = !failed && cat.ready && !!cat.quad.material.map;
+    if (failed || rendered) {
+      for (const id of incomingReceipts) window.pet?.confirmCuddleRender?.(id, rendered);
+      incomingReceipts.clear();
+    }
   }
-  tickTouchResult();
-  tickTouchSignal();
-  tickDesktopPhone();
+  tickBubbleLayout();
+  // Re-evaluate when the cat/props move under a stationary cursor. setInteractive
+  // sends IPC only on a changed boolean; no timer can disable a hovered cat.
+  refreshPointerInteraction();
   requestAnimationFrame(frame);
 }
 
-const lastPointer = { x: 0, y: 0 };
-window.addEventListener('pointermove', (e) => {
-  lastPointer.x = e.clientX;
-  lastPointer.y = e.clientY;
+// One narrow, one-shot cursor sample on launch or restoration. Don't override
+// a fresher real pointer event, and don't poll the OS or IPC every frame.
+function seedPointer() {
+  const revision = pointerRevision;
+  window.pet?.getDesktopPointer?.().then(point => {
+    if (point && revision === pointerRevision && !grab) {
+      rememberPointer({clientX: point.x, clientY: point.y});
+      refreshPointerInteraction();
+    }
+  }).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') seedPointer();
+  else { desktopPairControls.dismiss(); lastPointer.inside = false; pointerRevision++; dismissSignalMenu(); refreshPointerInteraction(); }
 });
 
 boot();
-window.pet?.getDesktopInviteState?.().then(value => {
-  if (!desktopPairKnown) setDesktopInviteState(value);
-}).catch(() => {});
+seedPointer();
+// A transient startup IPC failure must not leave both invitation controls
+// hidden forever. Never guess pairing state; a push or a successful reply wins.
+async function readDesktopInviteState() {
+  for (const delay of [0, 250, 750, 1500]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    if (desktopPairKnown || !window.pet?.getDesktopInviteState) return;
+    try {
+      const value = await window.pet.getDesktopInviteState();
+      if (!desktopPairKnown) setDesktopInviteState(value);
+      if (desktopPairKnown) return;
+    } catch {}
+  }
+}
+readDesktopInviteState();
 requestAnimationFrame(frame);
 
 // 调试入口（F12 控制台可用）
-window.__pet = { brain, cat, camera, renderer, scene, cmd: handleCommand };
+window.__pet = { brain, cat, camera, renderer, scene, cmd: handleCommand, get interactive() { return interactive; } };

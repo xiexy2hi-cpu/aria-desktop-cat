@@ -1,0 +1,15 @@
+name = "aria-feedback"
+main = "worker.mjs"
+compatibility_date = "2026-12-08"
+workers_dev = true
+
+[[d1_databases]]
+binding = "FEEDBACK_DB"
+database_name = "aria-feedback"
+database_id = "<replace-with-new-D1-database-uuid>"
+
+[triggers]
+crons = ["17 3 * * *"]
+
+[observability]
+enabled = false

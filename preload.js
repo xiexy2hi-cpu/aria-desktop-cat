@@ -10,6 +10,7 @@ let relayPeerOnline = false;
 function reportRelayState(status, peerOnline = relayPeerOnline, error = '', pairInfo = null) {
   relayPeerOnline = !!peerOnline;
   const value = { status, peerOnline: relayPeerOnline, error: String(error || '') };
+  if (typeof pairInfo?.displayReceipts === 'boolean') value.displayReceipts = pairInfo.displayReceipts;
   if (pairInfo && typeof pairInfo.pairComplete === 'boolean') {
     value.pairComplete = pairInfo.pairComplete;
     value.inviteExpiresAt = Number.isSafeInteger(pairInfo.inviteExpiresAt) ? pairInfo.inviteExpiresAt : null;
@@ -66,7 +67,7 @@ function openRelay() {
   reportRelayState('connecting', false);
   socket.onopen = () => {
     if (relaySocket !== socket) return;
-    socket.send(JSON.stringify({ type: 'auth', token: relayConfig.deviceToken, receipts: true, signals: true }));
+    socket.send(JSON.stringify({ type: 'auth', token: relayConfig.deviceToken, receipts: true, signals: true, displayReceipts: true }));
   };
   socket.onmessage = (event) => {
     if (relaySocket !== socket) return;
@@ -121,7 +122,7 @@ ipcRenderer.on('cuddle-relay-config', (_event, config) => {
 
 ipcRenderer.on('cuddle-relay-disconnect', () => stopRelay());
 ipcRenderer.on('cuddle-relay-send', (_event, message) => {
-  if (!['cuddle', 'cuddle-test', 'cuddle-signal', 'cuddle-rendered'].includes(message?.type)) return;
+  if (!['cuddle', 'cuddle-test', 'cuddle-signal', 'cuddle-rendered', 'cuddle-not-rendered'].includes(message?.type)) return;
   if (relaySocket?.readyState === WebSocket.OPEN) {
     try {
       relaySocket.send(JSON.stringify({
@@ -132,7 +133,7 @@ ipcRenderer.on('cuddle-relay-send', (_event, message) => {
       return;
     } catch {}
   }
-  if (message.type !== 'cuddle-rendered') {
+  if (message.type !== 'cuddle-rendered' && message.type !== 'cuddle-not-rendered') {
     ipcRenderer.send('cuddle-relay-result', { id: message.id, status: 'local-offline' });
   }
 });
@@ -141,11 +142,15 @@ ipcRenderer.send('cuddle-relay-ready');
 
 contextBridge.exposeInMainWorld('pet', {
   setInteractive: (on) => ipcRenderer.send('interactive', !!on),
+  getDesktopPointer: () => ipcRenderer.invoke('desktop-pointer'),
+  openDesktopSettings: () => ipcRenderer.send('desktop-open-settings'),
   setOpacity: (v) => ipcRenderer.send('opacity', v),
   getSettings: () => ipcRenderer.invoke('get-settings'),
+  submitFeedback: (text) => ipcRenderer.invoke('feedback-submit', text),
   getDesktopInviteState: () => ipcRenderer.invoke('desktop-invite-state'),
   copyDesktopInvite: () => ipcRenderer.invoke('desktop-copy-pair-invite'),
-  saveNest: (anchor) => ipcRenderer.send('desktop-nest-place', anchor),
+  joinDesktopInvite: (invite) => ipcRenderer.invoke('desktop-join-pair-invite', invite),
+  saveNest: (anchor, occupied = true) => ipcRenderer.send('desktop-nest-place', anchor, occupied),
   getPetSettings: () => ipcRenderer.invoke('get-pet-settings'),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   createCuddleInvite: (url) => ipcRenderer.invoke('cuddle-create-invite', url),
@@ -156,7 +161,7 @@ contextBridge.exposeInMainWorld('pet', {
   sendCuddle: () => ipcRenderer.send('send-cuddle'),
   sendTestCuddle: () => ipcRenderer.send('send-test-cuddle'),
   sendCuddleSignal: (signal) => ipcRenderer.send('send-cuddle-signal', signal),
-  confirmCuddleRender: (id) => ipcRenderer.send('confirm-cuddle-render', id),
+  confirmCuddleRender: (id, rendered = true) => ipcRenderer.send('confirm-cuddle-render', id, rendered === true),
   onCommand: (cb) => ipcRenderer.on('cmd', (_e, payload) => cb(payload)),
   quit: () => ipcRenderer.send('quit'),
 });

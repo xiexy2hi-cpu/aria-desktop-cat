@@ -23,20 +23,30 @@ let fullscreenTimer = null;
 const ARIA_ICON = path.join(__dirname, 'assets', 'aria-avatar.png');
 const LOGIN_LAUNCH_ARGS = ['--aria-background'];
 const ISOLATED_TEST_FLAG = '--aria-pair-test';
+const OPEN_SETTINGS_FLAG = '--aria-open-settings';
 function isBackgroundLaunch(args) {
-  return args.includes(LOGIN_LAUNCH_ARGS[0]) || args.includes('--updated') || args.includes(ISOLATED_TEST_FLAG);
+  // Automatic startup and updater relaunch are always silent. Isolated QA
+  // remains silent unless the user deliberately opens its desktop shortcut.
+  return args.includes(LOGIN_LAUNCH_ARGS[0]) || args.includes('--updated') ||
+    (args.includes(ISOLATED_TEST_FLAG) && !args.includes(OPEN_SETTINGS_FLAG));
 }
 
 const DEFAULT_CUDDLE_RELAY_URL = 'https://aria-cuddle-relay.xiexy2hi.workers.dev';
-const CUDDLE_SIGNALS = new Map([['miss-you', '想你'], ['cheer', '加油'], ['goodnight', '晚安']]);
+const FEEDBACK_URL = 'https://aria-feedback.xiexy2hi.workers.dev/v1/feedback';
+const FEEDBACK_MAX_LENGTH = 500;
+let pendingFeedback = null;
+let feedbackInFlight = false;
+let feedbackLastSent = 0;
+const CUDDLE_SIGNALS = new Map([['miss-you', '贴贴'], ['cheer', '加油'], ['goodnight', '晚安']]);
 
 const settings = {
   scale: 1,
   nest: null,
+  nestOccupied: true,
   hideWhenFullscreen: true,
   mute: false,
   tonightAwake: false,
-  openAtLogin: false,
+  openAtLogin: true,
   autoUpdate: true,
   syncCuddles: true,
   cuddleRelayUrl: DEFAULT_CUDDLE_RELAY_URL,
@@ -46,7 +56,9 @@ let cuddleCredential = null;
 let cuddleStatus = 'unpaired';
 let cuddlePeerOnline = false;
 let cuddleError = '';
+let cuddleRelayDisplayReceipts = false;
 let cuddleEntitlement = { used: 0, limit: 10, unlocked: false, remaining: 10 };
+let cuddleEntitlementKnown = false;
 let localInstallationId = null;
 
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
@@ -58,7 +70,10 @@ function loadSettings() {
     /* 首次运行 */
   }
   settings.nest = normalizeNest(settings.nest);
+  settings.nestOccupied = settings.nestOccupied !== false;
   settings.hideWhenFullscreen = settings.hideWhenFullscreen !== false;
+  // Default on for profiles with no saved choice; keep explicit opt-outs.
+  settings.openAtLogin = settings.openAtLogin !== false;
   if (!settings.cuddleRelayUrl) settings.cuddleRelayUrl = DEFAULT_CUDDLE_RELAY_URL;
 }
 
@@ -147,6 +162,7 @@ function clearCuddleCredential() {
   cuddleError = '';
   cuddleStatus = 'unpaired';
   cuddleEntitlement = { used: 0, limit: 10, unlocked: false, remaining: 10 };
+  cuddleEntitlementKnown = false;
   if (win && !win.isDestroyed()) win.webContents.send('cuddle-relay-disconnect');
   publishCuddleState();
 }
@@ -164,6 +180,7 @@ function cuddleSnapshot() {
     status: cuddleStatus,
     peerOnline: cuddlePeerOnline,
     error: cuddleError,
+    entitlementKnown: cuddleEntitlementKnown,
     trialUsed: cuddleEntitlement.used,
     trialLimit: cuddleEntitlement.limit,
     trialRemaining: cuddleEntitlement.remaining,
@@ -184,6 +201,7 @@ function publishCuddleState() {
 
 function setCuddleStatus(status, { peerOnline = cuddlePeerOnline, error = '' } = {}) {
   cuddleStatus = status;
+  if (status !== 'connected') cuddleEntitlementKnown = false;
   cuddlePeerOnline = !!peerOnline;
   cuddleError = String(error || '');
   publishCuddleState();
@@ -193,8 +211,10 @@ function updateCuddleEntitlement(value = {}) {
   const used = Number(value.used);
   const limit = Number(value.limit);
   if (!Number.isSafeInteger(used) || used < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000) return;
+  if (!Number.isSafeInteger(value.used) || !Number.isSafeInteger(value.limit)) return;
   const unlocked = value.unlocked === true;
   const remaining = unlocked ? null : Number(value.remaining);
+  cuddleEntitlementKnown = true;
   cuddleEntitlement = {
     used: Math.min(used, limit),
     limit,
@@ -446,6 +466,7 @@ function createWindow() {
   });
 
   win.setAlwaysOnTop(true, 'screen-saver');
+  interactiveNow = false;
   win.setIgnoreMouseEvents(true, { forward: true });
   win.setMenu(null);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -481,11 +502,41 @@ function send(cmd, value) {
   if (win && !win.isDestroyed()) win.webContents.send('cmd', { cmd, value });
 }
 
+const displayReceipts = new Map();
+const RECEIPT_TTL_MS = 7500;
+
+function canDisplayCuddle() {
+  if (!petWindowReady || !win || win.isDestroyed() || !win.isVisible()) return false;
+  // Recheck foreground state across the 350ms polling gap. Do not show/raise the pet to deliver.
+  try {
+    if (settings.hideWhenFullscreen && fullscreenProbe && fullscreenProbe()) return false;
+  } catch {
+    // A probe failure is not proof the pet is on screen.
+    return false;
+  }
+  return shouldShowPet(manualPetVisible, settings.hideWhenFullscreen, foregroundFullscreen);
+}
+
+function completeDisplayReceipt(id, rendered) {
+  const pending = displayReceipts.get(id);
+  if (!pending) return;
+  displayReceipts.delete(id);
+  clearTimeout(pending.timer);
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('cuddle-relay-send', {
+    type: rendered && canDisplayCuddle() ? 'cuddle-rendered' : 'cuddle-not-rendered',
+    id,
+  });
+}
+
 function reconcilePetVisibility() {
   if (!petWindowReady || !win || win.isDestroyed()) return;
   const shouldShow = shouldShowPet(manualPetVisible, settings.hideWhenFullscreen, foregroundFullscreen);
   if (shouldShow && !win.isVisible()) win.showInactive();
-  else if (!shouldShow && win.isVisible()) win.hide();
+  else if (!shouldShow && win.isVisible()) {
+    win.hide();
+    for (const id of displayReceipts.keys()) completeDisplayReceipt(id, false);
+  }
 }
 
 function updateFullscreen() {
@@ -614,20 +665,23 @@ let settingsWin = null;
 
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) {
+    if (settingsWin.isMinimized()) settingsWin.restore();
     if (settingsWin.isVisible()) settingsWin.focus();
     return;
   }
 
   settingsWin = new BrowserWindow({
     width: 440,
-    height: 760,
-    resizable: false,
+    height: 680,
+    minWidth: 360,
+    minHeight: 440,
+    resizable: true,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
     title: 'Aria小猫咪 · 设置',
     icon: ARIA_ICON,
-    backgroundColor: '#151922',
+    backgroundColor: '#fbf5ed',
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -645,8 +699,8 @@ function openSettings() {
   });
 }
 
-ipcMain.on('interactive', (_e, on) => {
-  if (!win || win.isDestroyed()) return;
+ipcMain.on('interactive', (event, on) => {
+  if (!isDesktopPetSender(event)) return;
   const next = !!on;
   if (next === interactiveNow) return;
   interactiveNow = next;
@@ -656,6 +710,17 @@ ipcMain.on('interactive', (_e, on) => {
   } else {
     win.setIgnoreMouseEvents(true, { forward: true });
   }
+});
+
+ipcMain.on('desktop-open-settings', (event) => {
+  if (isDesktopPetSender(event)) openSettings();
+});
+
+ipcMain.handle('desktop-pointer', (event) => {
+  if (!isDesktopPetSender(event)) throw new Error('只能从桌面猫主窗口读取指针位置');
+  const p = screen.getCursorScreenPoint();
+  const bounds = win.getContentBounds();
+  return { x: p.x - bounds.x, y: p.y - bounds.y };
 });
 
 ipcMain.on('opacity', (_e, v) => {
@@ -668,17 +733,57 @@ ipcMain.handle('get-pet-settings', (event) => {
     event.senderFrame !== win.webContents.mainFrame) {
     throw new Error('只能从桌面猫主窗口读取外观设置');
   }
-  return { scale: settings.scale, mute: settings.mute, ...(settings.nest ? { nest: settings.nest } : {}) };
+  return { scale: settings.scale, mute: settings.mute, ...(settings.nest ? { nest: settings.nest, nestOccupied: settings.nestOccupied } : {}) };
 });
 
-ipcMain.on('desktop-nest-place', (event, value) => {
+ipcMain.on('desktop-nest-place', (event, value, occupied = true) => {
   if (!win || win.isDestroyed() || event.sender !== win.webContents ||
       event.senderFrame !== win.webContents.mainFrame) return;
   const nest = normalizeNest(value);
-  if (!nest) return;
+  if (!nest || typeof occupied !== 'boolean') return;
   settings.nest = nest;
+  settings.nestOccupied = occupied;
   saveSettings();
   if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send('cmd', { cmd: 'settings', value: { nest } });
+});
+
+// Feedback is a separate, fixed service; never send pair credentials, settings,
+// installation identifiers or anything except the explicitly typed text and
+// a fresh random idempotency ID. Only the Settings main frame may submit.
+ipcMain.handle('feedback-submit', async (event, rawText) => {
+  if (!isSettingsSender(event) || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) {
+    throw new Error('只能从设置窗口提交建议');
+  }
+  const text = typeof rawText === 'string' ? rawText.trim() : '';
+  if (!text || text.length > FEEDBACK_MAX_LENGTH || /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(text)) return { status: 'invalid' };
+  if (feedbackInFlight) return { status: 'busy' };
+  if (feedbackLastSent && Date.now() - feedbackLastSent < 10_000) return { status: 'slow-down' };
+  if (!pendingFeedback || pendingFeedback.text !== text) {
+    pendingFeedback = { text, requestId: randomBytes(16).toString('hex') };
+  }
+  const request = pendingFeedback;
+  feedbackInFlight = true;
+  try {
+    const response = await fetch(FEEDBACK_URL, {
+      method: 'POST', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(request), signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 429) return { status: 'limited' };
+    const receipt = await response.json().catch(() => ({}));
+    if (!response.ok || receipt.accepted !== true || receipt.requestId !== request.requestId) {
+      return { status: 'unconfirmed' };
+    }
+    pendingFeedback = null;
+    feedbackLastSent = Date.now();
+    return { status: 'received' };
+  } catch {
+    // A request could have reached the service even if its receipt was lost.
+    // Keep the same random ID for an unchanged draft on retry.
+    return { status: 'unconfirmed' };
+  } finally {
+    feedbackInFlight = false;
+  }
 });
 
 ipcMain.handle('get-settings', (event) => {
@@ -687,6 +792,8 @@ ipcMain.handle('get-settings', (event) => {
     ...settings,
     packaged: app.isPackaged,
     version: app.getVersion(),
+    loginItemActive: loginItemEnabled(),
+    isolatedTrial: app.isPackaged && process.argv.includes(ISOLATED_TEST_FLAG),
     update: { ...update },
     relay: cuddleSnapshot(),
   };
@@ -704,6 +811,8 @@ ipcMain.on('cuddle-relay-state', (event, value = {}) => {
   }
   const allowed = new Set(['connecting', 'connected', 'offline', 'error']);
   if (!allowed.has(value.status)) return;
+  if (value.status !== 'connected') cuddleRelayDisplayReceipts = false;
+  if (typeof value.displayReceipts === 'boolean') cuddleRelayDisplayReceipts = value.displayReceipts;
   if (typeof value.pairComplete === 'boolean') {
     updateCuddlePairState(value.pairComplete, value.inviteExpiresAt);
   }
@@ -724,9 +833,16 @@ ipcMain.on('cuddle-relay-revoked', (event) => {
 
 ipcMain.on('cuddle-relay-event', (event, value = {}) => {
   if (!win || win.isDestroyed() || event.sender !== win.webContents) return;
-  if (value.type !== 'cuddle' || typeof value.id !== 'string' || value.id.length > 64) return;
+  if (value.type !== 'cuddle' || typeof value.id !== 'string' || !/^[a-f0-9]{24}$/.test(value.id)) return;
   const sentAt = Number(value.sentAt);
   if (!Number.isFinite(sentAt) || Date.now() - sentAt > 30_000 || sentAt - Date.now() > 5_000) return;
+  if (!canDisplayCuddle() || displayReceipts.size >= 8) {
+    win.webContents.send('cuddle-relay-send', { type: 'cuddle-not-rendered', id: value.id });
+    return;
+  }
+  if (displayReceipts.has(value.id)) return;
+  // The relay owns the authoritative expiry; local timer is elapsed time, not remote wall-clock time.
+  displayReceipts.set(value.id, { timer: setTimeout(() => completeDisplayReceipt(value.id, false), RECEIPT_TTL_MS) });
   const signal = CUDDLE_SIGNALS.has(value.signal) ? value.signal : null;
   send('remote-cuddle', { id: value.id, sentAt, ...(signal ? { signal } : {}) });
 });
@@ -773,19 +889,21 @@ ipcMain.on('send-cuddle', (event) => {
   if (win && !win.isDestroyed() && event.sender === win.webContents) trySendCuddle(false);
 });
 ipcMain.on('send-test-cuddle', (event) => {
-  if (isSettingsSender(event)) trySendCuddle(true);
+  if (isSettingsSender(event) || isDesktopPetSender(event)) trySendCuddle(true);
 });
 ipcMain.on('send-cuddle-signal', (event, signal) => {
-  if (isSettingsSender(event) && CUDDLE_SIGNALS.has(signal)) trySendCuddle(false, signal);
+  const fromDesktop = win && !win.isDestroyed() && event.sender === win.webContents
+    && event.senderFrame === win.webContents.mainFrame;
+  if ((fromDesktop || isSettingsSender(event)) && CUDDLE_SIGNALS.has(signal)) trySendCuddle(false, signal);
 });
-ipcMain.on('confirm-cuddle-render', (event, id) => {
-  if (!win || win.isDestroyed() || event.sender !== win.webContents || typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) return;
-  win.webContents.send('cuddle-relay-send', { type: 'cuddle-rendered', id });
+ipcMain.on('confirm-cuddle-render', (event, id, rendered) => {
+  if (!isDesktopPetSender(event) || typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) return;
+  completeDisplayReceipt(id, rendered === true);
 });
 ipcMain.on('cuddle-relay-result', (event, value = {}) => {
   if (!win || win.isDestroyed() || event.sender !== win.webContents || !pendingCuddle || value.id !== pendingCuddle.id) return;
-  if (['received','peer-offline','local-offline','limit','busy','unpaired','test-used','peer-upgrade','forwarded'].includes(value.status)) {
-    finishCuddle(value.status);
+  if (['received','peer-offline','local-offline','limit','busy','unpaired','test-used','peer-upgrade','forwarded','not-rendered'].includes(value.status)) {
+    finishCuddle(value.status === 'received' && !cuddleRelayDisplayReceipts ? 'forwarded' : value.status);
   }
 });
 
@@ -891,13 +1009,19 @@ ipcMain.handle('desktop-copy-pair-invite', async (event) => {
   });
 });
 
-ipcMain.handle('cuddle-join-invite', async (event, rawInvite) => {
-  if (!isSettingsSender(event)) throw new Error('只能从设置窗口加入配对');
+async function joinCuddleInvite(rawInvite, fromDesktop = false) {
+  if (typeof rawInvite !== 'string' || rawInvite.length > 2048) throw new Error('邀请太长或格式不对，请重新复制完整邀请');
   const value = await withInviteAction(async () => {
-    if (cuddleCredential) throw new Error('已经配对；请先解除当前配对');
+    if (cuddleCredential?.pairComplete === true) throw new Error('已经配对；请先解除当前配对');
+    if (cuddleCredential) throw new Error('你已发出邀请。请让 TA 接受，或先在设置里取消自己的邀请');
     if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows 安全存储不可用，无法安全保存贴贴配对凭据');
     const { rawUrl, inviteCode } = parseCuddleInvite(rawInvite, settings.cuddleRelayUrl);
     const baseUrl = relayUrl(rawUrl);
+    // Avoid contacting an unexpected relay copied into the desktop overlay.
+    // The Settings window still supports intentionally configured relays.
+    if (fromDesktop && baseUrl !== relayUrl(settings.cuddleRelayUrl)) {
+      throw new Error('邀请使用了其他中继，请到设置中确认后再加入');
+    }
     try {
       const result = validatePairCredentials(await relayPost(baseUrl, '/v1/pair/join', {
         inviteCode,
@@ -906,7 +1030,7 @@ ipcMain.handle('cuddle-join-invite', async (event, rawInvite) => {
       saveCuddleCredential({ relayUrl: baseUrl, pairId: result.pairId, deviceToken: result.deviceToken, pairComplete: true });
       setCuddleStatus('connecting');
       sendCuddleRelayConfig();
-      return { relay: cuddleSnapshot() };
+      return fromDesktop ? { paired: true } : { relay: cuddleSnapshot() };
     } catch (error) {
       setCuddleStatus('error', { error: error.message });
       throw error;
@@ -914,6 +1038,16 @@ ipcMain.handle('cuddle-join-invite', async (event, rawInvite) => {
   });
   if (value.status === 'busy') throw new Error('正在准备配对邀请，请稍后再试');
   return value;
+}
+
+ipcMain.handle('cuddle-join-invite', (event, rawInvite) => {
+  if (!isSettingsSender(event)) throw new Error('只能从设置窗口加入配对');
+  return joinCuddleInvite(rawInvite);
+});
+
+ipcMain.handle('desktop-join-pair-invite', (event, rawInvite) => {
+  if (!isDesktopPetSender(event)) throw new Error('只能从桌面猫加入配对');
+  return joinCuddleInvite(rawInvite, true);
 });
 
 ipcMain.handle('cuddle-unlink', async (event) => {
@@ -940,7 +1074,7 @@ ipcMain.handle('cuddle-redeem-code', async (event, rawCode) => {
   if (!isSettingsSender(event)) throw new Error('只能从设置窗口兑换验证码');
   if (!cuddleCredential || cuddleCredential.pairComplete !== true) throw new Error('请先完成两台设备的配对');
   const code = String(rawCode || '').trim();
-  if (code.length < 8 || code.length > 128) throw new Error('请输入有效的验证码');
+  if (code.length < 7 || code.length > 128) throw new Error('请输入有效的验证码');
   const result = await relayPost(cuddleCredential.relayUrl, '/v1/license/redeem', {
     pairId: cuddleCredential.pairId,
     deviceToken: cuddleCredential.deviceToken,
@@ -1007,6 +1141,7 @@ ipcMain.handle('set-setting', (_e, key, value) => {
     case 'resetNest':
       if (!isSettingsSender(_e)) throw new Error('只能从设置窗口重置猫窝');
       settings.nest = null;
+      settings.nestOccupied = true;
       saveSettings();
       send('desktop-nest-reset');
       break;
@@ -1022,6 +1157,7 @@ ipcMain.handle('set-setting', (_e, key, value) => {
     packaged: app.isPackaged,
     version: app.getVersion(),
     loginItemActive: loginItemEnabled(),
+    isolatedTrial: app.isPackaged && process.argv.includes(ISOLATED_TEST_FLAG),
     update: { ...update },
     relay: cuddleSnapshot(),
   };
@@ -1032,8 +1168,11 @@ ipcMain.on('quit', () => {
   app.quit();
 });
 
+let pendingSettingsLaunch = false;
 app.on('second-instance', (_event, args) => {
-  if (app.isReady() && !isBackgroundLaunch(args)) openSettings();
+  if (isBackgroundLaunch(args)) return;
+  if (app.isReady()) openSettings();
+  else pendingSettingsLaunch = true;
 });
 
 app.whenReady().then(() => {
@@ -1057,7 +1196,9 @@ app.whenReady().then(() => {
   setupUpdater();
 
   // 双击桌面或开始菜单快捷方式会打开设置；开机自启和更新重启不打扰。
-  if (process.env.ARIA_DEBUG_SETTINGS || (app.isPackaged && !isBackgroundLaunch(process.argv))) {
+  if (pendingSettingsLaunch || process.env.ARIA_DEBUG_SETTINGS ||
+      (app.isPackaged && !isBackgroundLaunch(process.argv))) {
+    pendingSettingsLaunch = false;
     openSettings();
   }
 });

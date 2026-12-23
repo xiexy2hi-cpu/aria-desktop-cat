@@ -78,6 +78,21 @@ export function createFramesCat() {
           cx.imageSmoothingQuality = 'high';
           cx.drawImage(img, 0, 0, TEX_SIZE, TEX_SIZE);
           const t = new THREE.CanvasTexture(cv);
+          // Compute compact alpha bounds once per asset. No per-frame canvas
+          // readback and no persistent alpha buffers.
+          try {
+            const rgba = cx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
+            let l = TEX_SIZE, r = -1, top = TEX_SIZE, bottom = -1;
+            for (let y = 0; y < TEX_SIZE; y++) for (let x = 0; x < TEX_SIZE; x++) {
+              if (rgba[(y * TEX_SIZE + x) * 4 + 3] < 64) continue;
+              l = Math.min(l, x); r = Math.max(r, x);
+              top = Math.min(top, y); bottom = Math.max(bottom, y);
+            }
+            if (r >= l && bottom >= top) t.userData.hitBounds = {
+              left: l/TEX_SIZE, right: (r+1)/TEX_SIZE,
+              bottom: 1-(bottom+1)/TEX_SIZE, top: 1-top/TEX_SIZE,
+            };
+          } catch {} // Art still loads even if alpha readback is unavailable.
           t.colorSpace = THREE.SRGBColorSpace;
           t.minFilter = THREE.LinearMipmapLinearFilter;
           t.magFilter = THREE.LinearFilter;

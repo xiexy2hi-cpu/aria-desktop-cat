@@ -1,7 +1,7 @@
 name: Aria two installed clients and isolated Worker
 on:
   push:
-    branches: [test/aria-pair-loopback-e2e]
+    branches: [test/aria-041-polish]
 permissions:
   contents: read
 jobs:
@@ -10,6 +10,7 @@ jobs:
     timeout-minutes: 20
     env:
       REF_FOR_LOOPBACK: ${{ github.ref }}
+      ARIA_QA_TRIAL_CODE: 'qa7code'
       WRANGLER_SEND_METRICS: "false"
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +23,7 @@ jobs:
       - name: Confirm production security policy before any test-only changes
         shell: pwsh
         run: |
-          $testPaths = Get-ChildItem tests -Filter '*.test.cjs' | ForEach-Object FullName
+          $testPaths = Get-ChildItem tests -File | Where-Object { $_.Name -match '\.test\.[cm]js$' } | ForEach-Object FullName
           node --test @testPaths
       - run: npm ci
       - name: Verify Win32 full-screen detection with a real test window
@@ -95,5 +96,11 @@ jobs:
           path: |
             aria-pair-e2e-results.json
             aria-phone-invite-ui.png
+            aria-phone-before-nest.png
+            aria-phone-menu.png
+            aria-phone-copy.png
+            aria-settings-paired.png
+            aria-settings-feedback.png
+            aria-genuine-concurrent-bubbles.png
           if-no-files-found: error
           retention-days: 7
