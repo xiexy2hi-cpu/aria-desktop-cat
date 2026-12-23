@@ -100,7 +100,7 @@ test('the visible desktop test uses the existing free request and rejects other 
 });
 
 test('initial invite state retries transient IPC errors without guessing or relying on a nest', async ()=>{
-  const read=startCode.match(/async function readDesktopInviteState\(\) \{[\s\S]*?\n\}\nreadDesktopInviteState\(\);/);
+  const read=startCode.match(/async function readDesktopInviteState\(\) \{[\s\S]*?\r?\n\}\r?\nreadDesktopInviteState\(\);/);
   assert.ok(read);
   let attempts=0;
   const seen=[];
@@ -118,7 +118,7 @@ test('initial invite state retries transient IPC errors without guessing or rely
   assert.deepEqual(seen,[{paired:false}]);
 });
 test('a newer paired-state push wins over a slower initial desktop state reply', async ()=>{
-  const read=startCode.match(/async function readDesktopInviteState\(\) \{[\s\S]*?\n\}\nreadDesktopInviteState\(\);/);
+  const read=startCode.match(/async function readDesktopInviteState\(\) \{[\s\S]*?\r?\n\}\r?\nreadDesktopInviteState\(\);/);
   let complete;
   const c=vm.createContext({
     desktopPairKnown:false,
