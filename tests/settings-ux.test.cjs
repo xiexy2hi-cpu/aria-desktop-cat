@@ -88,85 +88,104 @@ test('common settings appear before collapsed advanced sections, with accessible
   assert.match(html, /<details id="relayAdvanced" hidden>/);
   assert.match(html, /<details id="signalPanel">/);
   assert.match(html, /<details id="moreSettings" class="card">/);
-  assert.match(html, /id="createInvite">生成并复制邀请/);
+  assert.match(html, /id="createInvite">复制邀请码/);
   assert.ok(html.indexOf('id="relayUrl"') > html.indexOf('id="networkAdvanced"'));
   assert.ok(html.indexOf('id="networkAdvanced"') > more);
-  assert.ok(html.indexOf('id="licenseCode"') < more);
+  assert.ok(html.indexOf('id="licenseCode"') > more);
+  for (const id of ['syncRow','testCuddle','signalPanel','unlinkCuddle','pairManagement']) assert.ok(html.indexOf('id="'+id+'"') > more);
+  assert.match(html, /id="chooseInvite"[^>]*>我要邀请<\/button>/);
+  assert.match(html, /id="chooseJoin"[^>]*>接受邀请<\/button>/);
   assert.doesNotMatch(html.slice(pair, more), /中继服务地址|Worker 地址/);
 });
 
-test('create-and-copy is one action; a clipboard failure preserves invitation and fallback', async () => {
+test('one copy action creates an invite only if absent or expired, keeps valid copy intact, and supports clipboard failure', async () => {
   const start = html.indexOf("  $('#createInvite').addEventListener");
-  const end = html.indexOf("  $('#copyInvite').addEventListener", start);
-  const inviteText = 'Aria贴贴配对\nhttps://test.workers.dev\n123456';
-  for (const fail of [false, true]) {
+  const end = html.indexOf("  $('#joinInvite').addEventListener", start);
+  const fresh = 'Aria贴贴配对\nhttps://test.workers.dev\n123456 789ABC DEFGHJ KMNPQR ST';
+  const existing = 'Aria贴贴配对\nhttps://test.workers.dev\nAAAAAA BBBBBB CCCCCC DDDDDD EE';
+  for (const [initial,expected,createCount,fail] of [
+    [null,fresh,1,false],
+    [{inviteText:existing,inviteExpiresAt:Date.now()+60_000,pairState:'pending'},existing,0,false],
+    [{inviteText:existing,inviteExpiresAt:Date.now()-60_000,pairState:'pending'},fresh,1,false],
+    [null,fresh,1,true],
+  ]) {
     const nodes = {
       '#createInvite': { addEventListener(_, fn) { this.click = fn; } },
-      '#inviteCopyStatus': {}, '#cuddleStatus': {}, '#relayUrl': { value: 'https://test.workers.dev' },
-      '#inviteOut': {}, '#copyInvite': { disabled: false }, '#manualInvite': { open: false },
+      '#cuddleStatus': {}, '#relayUrl': { value: 'https://test.workers.dev' },
+      '#inviteOut': {focus(){this.focused=true;},select(){this.selected=true;}}, '#manualInvite': {hidden:true},
     };
-    const copied = [];
-    const state = {};
-    vm.runInNewContext(html.slice(start,end), {
+    const copied = []; let created = 0;
+    const state = {relay: initial};
+    const ctx=vm.createContext({
       $: selector => nodes[selector], state,
       render() {},
-      window: { pet: { async createCuddleInvite() { return { inviteText, relay: {} }; },
+      window: { pet: { async createCuddleInvite() { created++; return { inviteText:fresh, relay:{inviteText:fresh,pairState:'pending',inviteExpiresAt:Date.now()+60_000} }; },
         async copyText(value) { copied.push(value); if (fail) throw Error('clipboard busy'); } } },
     });
+    vm.runInContext('let pairingBusy=false,pairingError="",inviteCopyOutcome=null;',ctx);
+    ctx.render=()=>{const o=vm.runInContext('inviteCopyOutcome',ctx); nodes['#manualInvite'].hidden=o?.status!=='failed'; nodes['#inviteOut'].value=state.relay?.inviteText||'';};
+    vm.runInContext(html.slice(start,end), ctx);
     await nodes['#createInvite'].click();
-    assert.deepEqual(copied, [inviteText]);
-    assert.equal(nodes['#inviteOut'].value, inviteText);
-    assert.match(nodes['#inviteCopyStatus'].textContent, fail ? /邀请已生成，复制失败/ : /已完整复制/);
-    assert.equal(nodes['#manualInvite'].open, fail);
+    assert.equal(created,createCount);
+    assert.deepEqual(copied,[expected]);
+    assert.equal(nodes['#inviteOut'].value,expected);
+    assert.equal(vm.runInContext('inviteCopyOutcome.status',ctx),fail?'failed':'copied');
+    assert.equal(nodes['#manualInvite'].hidden,!fail);
+    if(fail) assert.equal(nodes['#inviteOut'].selected,true);
+    assert.equal(vm.runInContext('pairingBusy',ctx),false);
   }
 });
-
 test('compact allowance never invents missing server balance and supports unlimited status',()=>{
   const source = require('node:fs').readFileSync(require('node:path').join(__dirname,'../renderer/settings.html'),'utf8');
-  const from=source.indexOf('    const fullyPaired ='), to=source.indexOf('    const u = state.update',from);
+  const from=source.indexOf('    const quotaKnown ='), to=source.indexOf('    const u = state.update',from);
   const snippet=source.slice(from,to);
   const base={paired:true,pairState:'paired',status:'connected',trialUsed:2,trialLimit:10,trialRemaining:8,unlocked:false};
   function run(relay){
     const elements=new Map();
-    require('node:vm').runInNewContext(snippet,{relay,invitePending:false,state:{syncCuddles:true},
+    require('node:vm').runInNewContext(snippet,{relay,fullyPaired:relay.paired,redeemBusy:false,state:{syncCuddles:true},
       $:id=>{if(!elements.has(id))elements.set(id,{});return elements.get(id)}});
     return elements.get('#pairAllowance').textContent;
   }
-  assert.match(run(base),/确认剩余次数/);
-  assert.match(run({...base,entitlementKnown:true,status:'offline'}),/确认剩余次数/);
+  assert.match(run(base),/剩余次数待联网确认/);
+  assert.match(run({...base,entitlementKnown:true,status:'offline'}),/剩余次数待联网确认/);
   assert.match(run({...base,entitlementKnown:true}),/还可贴贴 8 次/);
   assert.match(run({...base,entitlementKnown:true,unlocked:true,trialRemaining:null}),/永久解锁/);
-  assert.match(run({...base,entitlementKnown:true,trialUsed:10,trialRemaining:0}),/已用完，请解锁/);
-  assert.match(run({paired:false}),/配对后共享 10 次免费贴贴/);
+  assert.match(run({...base,entitlementKnown:true,trialUsed:10,trialRemaining:0}),/免费次数已用完/);
+  assert.equal(run({paired:false}),'');
 });
 
-test('only the pairing code is shown by default; the copied/hand-copy invitation stays intact',()=>{
+test('manual full invitation is hidden unless clipboard failure belongs to the current active invite',()=>{
   const from=html.indexOf('    const inviteText = inviteActive'), to=html.indexOf('    const expiryLabel',from);
   const snippet=html.slice(from,to);
   const invite='Aria贴贴配对\nhttps://test.workers.dev\n123456 789ABC DEFGHJ KMNPQR ST';
-  for(const inviteActive of [true,false]){
-    const nodes={'#inviteCodeOnly':{},'#inviteOut':{},'#inviteCopyStatus':{}};
-    vm.runInNewContext(snippet,{relay:{inviteText:invite},inviteActive,$:id=>nodes[id]});
-    assert.equal(nodes['#inviteCodeOnly'].textContent,inviteActive?'123456 789ABC DEFGHJ KMNPQR ST':'');
+  for(const [inviteActive,outcome,expected] of [[true,null,true],[true,{text:invite,status:'copied'},true],
+    [true,{text:invite,status:'failed'},false],[true,{text:'old',status:'failed'},true],[false,{text:invite,status:'failed'},true]]){
+    const nodes={'#inviteOut':{},'#manualInvite':{}};
+    vm.runInNewContext(snippet,{relay:{inviteText:invite},inviteActive,invitePending:true,inviteCopyOutcome:outcome,$:id=>nodes[id]});
+    assert.equal(nodes['#manualInvite'].hidden,expected);
     assert.equal(nodes['#inviteOut'].value,inviteActive?invite:'');
   }
 });
 
-test('public free unlock code is visible before pairing and safely copied, never automatically redeemed',async()=>{
+test('public free code copies without redemption; explicit use alone redeems',async()=>{
   const source=readFileSync(join(root,'cloudflare','worker.mjs'),'utf8');
   const code=source.match(/PUBLIC_UNLOCK_CODE = '([^']+)'/)[1];
   assert.ok(html.includes('id="freeCodeValue">'+code+'</code>'));
   const start=html.indexOf("  $('#copyFreeCode').addEventListener");
-  const end=html.indexOf("  $('#redeemCode').addEventListener",start);
+  const end=html.indexOf("  // 托盘里的改动同步过来",start);
   for(const paired of [false,true]){
-    const nodes={'#freeCodeValue':{textContent:code},'#copyFreeCode':{addEventListener(_,fn){this.click=fn}},
-      '#freeCodeFeedback':{},'#relayAdvanced':{hidden:!paired,open:false},'#licenseCode':{value:''}};
-    const copied=[];
-    vm.runInNewContext(html.slice(start,end),{$:id=>nodes[id],window:{pet:{copyText:async(v)=>copied.push(v)}}});
+    const button=()=>({addEventListener(_,fn){this.click=fn}});
+    const nodes={'#freeCodeValue':{textContent:code},'#copyFreeCode':button(),'#useFreeCode':button(),
+      '#redeemCode':button(),'#licenseStatus':{},'#freeCodeFeedback':{},'#licenseCode':{value:''}};
+    const copied=[],redeemed=[];
+    const state={relay:{pairState:paired?'paired':'unpaired'}};
+    vm.runInNewContext(html.slice(start,end),{$:id=>nodes[id],state,redeemBusy:false,render(){},
+      window:{pet:{copyText:async(v)=>copied.push(v),redeemCuddleCode:async(v)=>{redeemed.push(v);return {pairState:'paired',unlocked:true};}}}});
     await nodes['#copyFreeCode'].click();
     assert.deepEqual(copied,[code]);
+    assert.deepEqual(redeemed,[]);
     assert.equal(nodes['#freeCodeFeedback'].textContent,'已复制');
-    assert.equal(nodes['#relayAdvanced'].open,paired);
-    assert.equal(nodes['#licenseCode'].value,paired?code:'');
+    await nodes['#useFreeCode'].click();
+    assert.deepEqual(redeemed,paired?[code]:[]);
   }
 });

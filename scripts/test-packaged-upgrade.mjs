@@ -160,6 +160,7 @@ async function sendSignal(from,to,used,unlocked){
   // Test actual interaction rather than just comparing serialized state.
   await to.p.evaluate("__pet.brain.tonightAwake=true; __pet.brain.setState('sit',120)");
   await from.s.evaluate(`(() => {
+    if(document.getElementById('pairManagement')) { document.getElementById('moreSettings').open=true; document.getElementById('pairManagement').open=true; }
     const more=document.getElementById('signalPanel');
     if(more?.tagName==='DETAILS')more.open=true;
   })()`);

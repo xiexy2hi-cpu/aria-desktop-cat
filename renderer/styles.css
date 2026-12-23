@@ -140,8 +140,8 @@ body {
 #pair-phone {
   box-sizing: border-box;
   display: block;
-  width: 76px;
-  height: 36px;
+  width: 40px;
+  height: 42px;
   border: 0;
   border-radius: 8px;
   padding: 0;
@@ -150,22 +150,10 @@ body {
 }
 #pair-phone img {
   display: block;
-  width: 30px;
-  height: 36px;
+  width: 40px;
+  height: 42px;
   pointer-events: none;
   transition: filter .15s ease;
-}
-#pair-phone span {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
-  padding: 3px 5px;
-  border-radius: 8px;
-  background: #fff7ee;
-  color: #683f41;
-  font: 12px/1.4 "Microsoft YaHei", sans-serif;
-  pointer-events: none;
 }
 #pair-phone:not(:disabled):hover img { filter: brightness(1.08); }
 #pair-phone:focus-visible { outline: 2px solid #a76757; outline-offset: 2px; }

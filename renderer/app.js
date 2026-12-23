@@ -133,8 +133,8 @@ function catHit(px, py) {
     hit.uv.y >= b.bottom - pad && hit.uv.y <= b.top + pad;
 }
 
-const desktopPairControls = makeDesktopPairControls({ doc: document, api: window.pet });
 const phone = document.getElementById('pair-phone');
+const desktopPairControls = makeDesktopPairControls({ doc: document, api: window.pet, phone, onInvite: copyDesktopInvite });
 const phoneSpeech = document.getElementById('pair-phone-speech');
 let desktopPairKnown = false;
 let desktopPaired = false;
@@ -214,7 +214,13 @@ function tickDesktopPhone() {
   }
 }
 
-phone?.addEventListener('click', async () => {
+phone?.addEventListener('click', () => {
+  if (phoneBusy || phone.hidden || grab) return;
+  dismissSignalMenu();
+  desktopPairControls.toggleMenu();
+  refreshPointerInteraction();
+});
+async function copyDesktopInvite() {
   if (phoneBusy || phone.hidden || grab || !window.pet?.copyDesktopInvite) return;
   phoneBusy = true;
   phone.disabled = true;
@@ -231,7 +237,7 @@ phone?.addEventListener('click', async () => {
     phoneBusy = false;
     phone.disabled = false;
   }
-});
+}
 
 function setInteractive(v) {
   if (v === interactive) return;
@@ -299,11 +305,13 @@ window.addEventListener('pointermove', (e) => {
     setInteractive(true);
     return;
   }
+  desktopPairControls.pointerMoved(e.clientX,e.clientY);
   refreshPointerInteraction();
 });
 
 window.addEventListener('pointerdown', (e) => {
   rememberPointer(e);
+  if (!phoneHit(e.clientX,e.clientY)) desktopPairControls.dismiss();
   if (signalMenu.contains(e.target)) return;
   if (e.button === 0) signalMenu.close();
   if (grab || e.button !== 0 || phoneHit(e.clientX, e.clientY) || !catHit(e.clientX, e.clientY)) return;
@@ -368,6 +376,7 @@ window.addEventListener('blur', (e) => endGrab(e, true));
 window.addEventListener('contextmenu', (e) => {
   if (signalMenu.contains(e.target)) { e.preventDefault(); return; }
   if (grab || !cat.ready || !catHit(e.clientX, e.clientY)) return;
+  desktopPairControls.dismiss();
   rememberPointer(e);
   e.preventDefault();
   const bounds = renderedCatBounds();
@@ -381,13 +390,18 @@ function dismissSignalMenu() {
   refreshPointerInteraction();
 }
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && desktopPairControls.dismiss(true)) {
+    e.preventDefault();
+    refreshPointerInteraction();
+    return;
+  }
   if (e.key === 'Escape' && signalMenu.isOpen()) {
     e.preventDefault();
     dismissSignalMenu();
   }
 });
-window.addEventListener('blur', dismissSignalMenu);
-window.addEventListener('resize', dismissSignalMenu);
+window.addEventListener('blur', () => { desktopPairControls.dismissMenu(); dismissSignalMenu(); });
+window.addEventListener('resize', () => { desktopPairControls.dismissMenu(); dismissSignalMenu(); });
 
 window.addEventListener('dblclick', (e) => {
   if (!signalMenu.contains(e.target) && !phoneHit(e.clientX, e.clientY) && catHit(e.clientX, e.clientY)) brain.cuddle();
@@ -397,6 +411,7 @@ window.addEventListener('dblclick', (e) => {
 window.addEventListener('pointerleave', () => {
   nestPreview.hide();
   signalMenu.close();
+  desktopPairControls.dismissMenu();
   lastPointer.inside = false;
   pointerRevision++;
   refreshPointerInteraction();
@@ -570,6 +585,7 @@ function handleCommand({ cmd, value } = {}) {
       break;
     }
     case 'desktop-nest-reset':
+      desktopPairControls.dismiss();
       assignNest(null);
       if (!grab && brain.y > 0) brain.drop();
       break;
@@ -677,7 +693,7 @@ function seedPointer() {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') seedPointer();
-  else { lastPointer.inside = false; pointerRevision++; dismissSignalMenu(); refreshPointerInteraction(); }
+  else { desktopPairControls.dismiss(); lastPointer.inside = false; pointerRevision++; dismissSignalMenu(); refreshPointerInteraction(); }
 });
 
 boot();

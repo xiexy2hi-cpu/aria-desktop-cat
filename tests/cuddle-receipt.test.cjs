@@ -89,10 +89,10 @@ test('legacy peer continues to receive normal touches but cannot falsely acknowl
 
 test('pair settings retain their entry points and test requests accept verified windows only',()=>{
   const s=readFileSync(join(root,'renderer','settings.html'),'utf8');
-  assert.match(s,/id="chooseInvite"[^>]*>邀请 TA/);
-  assert.match(s,/id="chooseJoin"[^>]*>接住邀请/);
+  assert.match(s,/id="chooseInvite"[^>]*>我要邀请/);
+  assert.match(s,/id="chooseJoin"[^>]*>接受邀请/);
   assert.match(s,/id="testCuddle">免费试贴一次/);
-  assert.match(s,/请完整复制，无需删除任何文字/);
+  assert.match(s,/aria-label="完整邀请，请完整复制"/);
   assert.match(readFileSync(join(root,'main.js'),'utf8'),/ipcMain.on\('send-test-cuddle', \(event\) => \{\s*if \(isSettingsSender\(event\) \|\| isDesktopPetSender\(event\)\) trySendCuddle\(true\)/);
 });
 

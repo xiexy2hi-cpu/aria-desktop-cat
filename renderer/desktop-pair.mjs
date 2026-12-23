@@ -13,11 +13,14 @@ export function desktopInviteError(error) {
   return '还没接住这份邀请，等一下再试试。';
 }
 
-export function makeDesktopPairControls({ doc, api, now = () => performance.now() }) {
+export function makeDesktopPairControls({ doc, api, phone, onInvite, now = () => performance.now() }) {
   const group = doc.createElement('div');
   group.id = 'desktop-pair-controls';
   group.innerHTML = `
-    <button type="button" data-part="open" aria-haspopup="dialog" aria-expanded="false" hidden>我有邀请</button>
+    <div id="desktop-pair-menu" data-part="menu" role="group" aria-label="贴贴邀请" hidden>
+      <button type="button" data-part="invite" hidden>邀请 TA</button>
+      <button type="button" data-part="open" aria-haspopup="dialog" hidden>我有邀请</button>
+    </div>
     <form data-part="form" role="dialog" aria-labelledby="desktop-pair-heading" hidden>
       <label id="desktop-pair-heading" for="desktop-pair-text">TA 给你发邀请啦？</label>
       <textarea id="desktop-pair-text" aria-describedby="desktop-pair-help desktop-pair-status" data-part="input" rows="3" maxlength="2048" spellcheck="false" placeholder="把 TA 发来的邀请整段粘贴在这里"></textarea>
@@ -28,40 +31,62 @@ export function makeDesktopPairControls({ doc, api, now = () => performance.now(
     <button type="button" data-part="test" title="试贴不会扣次数" hidden>试着贴贴</button>`;
   doc.body.append(group);
   const find = (name) => group.querySelector(`[data-part="${name}"]`);
-  const open = find('open'), form = find('form'), input = find('input'), status = find('status');
+  const menu = find('menu'), invite = find('invite'), open = find('open');
+  const form = find('form'), input = find('input'), status = find('status');
   const close = find('close'), submit = find('submit'), test = find('test');
-  let paired, hintUntil = 0, joining = false, testing = false, anchor = null, visible = false;
+  let paired, hintUntil = 0, joining = false, testing = false, anchor = null, visible = false, view = null;
   const setBusy = (value) => {
     joining = value;
     submit.disabled = close.disabled = value;
     input.readOnly = value;
+  };
+  const setMenu = (show, focus = false) => {
+    if (menu.hidden !== !show) {
+      menu.hidden = invite.hidden = open.hidden = !show;
+      phone?.setAttribute('aria-expanded', String(show));
+    }
+    if (focus && !show && !phone?.hidden) phone?.focus({ preventScroll: true });
   };
   const hideForm = (focus = false) => {
     form.hidden = true;
     input.value = '';
     status.textContent = '';
     anchor = null;
-    open.setAttribute('aria-expanded', 'false');
-    if (focus && !open.hidden) open.focus({ preventScroll: true });
+    if (focus && !phone?.hidden) phone?.focus({ preventScroll: true });
+  };
+  const dismissMenu = () => {
+    if (menu.hidden) return false;
+    setMenu(false);
+    return true;
+  };
+  const dismiss = (focus = false) => {
+    if (!menu.hidden) { setMenu(false, focus); return true; }
+    if (!form.hidden && !joining) { hideForm(focus); return true; }
+    return false;
   };
   const setPairState = (value) => {
     if (typeof value?.paired !== 'boolean') return;
     if (paired === false && value.paired) hintUntil = now() + TEST_HINT_MS;
     paired = value.paired;
     if (paired) {
-      open.hidden = true;
+      setMenu(false);
       hideForm();
     } else {
       hintUntil = 0;
       testing = false;
     }
   };
+  invite.addEventListener('click', () => {
+    if (menu.hidden || invite.hidden || paired !== false || joining) return;
+    setMenu(false);
+    onInvite?.();
+  });
   open.addEventListener('click', () => {
-    if (open.hidden || paired !== false || joining) return;
-    if (!form.hidden) { hideForm(); return; }
-    anchor = open.getBoundingClientRect();
+    if (menu.hidden || open.hidden || paired !== false || joining) return;
+    anchor = view?.phoneBox || open.getBoundingClientRect();
+    setMenu(false);
     form.hidden = false;
-    open.setAttribute('aria-expanded', 'true');
+    if (view) placeForm(view);
     input.focus({ preventScroll: true });
   });
   close.addEventListener('click', () => { if (!joining) hideForm(true); });
@@ -110,27 +135,56 @@ export function makeDesktopPairControls({ doc, api, now = () => performance.now(
     element.style.left = `${bound(x, 8, width - element.offsetWidth - 8)}px`;
     element.style.top = `${bound(y, 8, height - element.offsetHeight - 8)}px`;
   };
-  const update = ({ phoneBox, catPoint, catVisible, width, height }) => {
+  const contains = (r, x, y) => r && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  const menuZone = () => {
+    if (menu.hidden || !view?.phoneBox) return null;
+    const a = menu.getBoundingClientRect(), b = view.phoneBox;
+    // The 6px gap remains navigable in the transparent Electron window.
+    return {left:Math.min(a.left,b.left)-3,right:Math.max(a.right,b.right)+3,
+      top:Math.min(a.top,b.top)-3,bottom:Math.max(a.bottom,b.bottom)+3};
+  };
+  const placeMenu = ({phoneBox, width, height}) => {
+    place(menu, phoneBox.left + (phoneBox.width - menu.offsetWidth) / 2,
+      phoneBox.top - menu.offsetHeight - 6, width, height);
+  };
+  const placeForm = ({width,height}) => {
+    const w=form.offsetWidth, h=form.offsetHeight;
+    const center=anchor.left + (anchor.width-w)/2;
+    // Prefer above the phone; use the free side if near an upper edge.
+    const y=anchor.top-h-7;
+    const candidates=[[center,y],[center,anchor.bottom+7],
+      [anchor.right+7,anchor.top],[anchor.left-w-7,anchor.top]];
+    const chosen=candidates.find(([x,y])=>x>=8 && x+w<=width-8 && y>=8 && y+h<=height-8);
+    place(form,...(chosen||candidates[0]),width,height);
+  };
+  const toggleMenu = () => {
+    if (!visible || paired !== false || !view?.phoneBox || joining) return;
+    if (!form.hidden) { hideForm(true); return; }
+    const show=menu.hidden;
+    setMenu(show);
+    if (show) placeMenu(view);
+  };
+  const pointerMoved = (x,y) => {
+    if (!menu.hidden && !contains(menuZone(),x,y)) dismissMenu();
+  };
+  const update = (nextView) => {
+    view = nextView;
+    const {phoneBox,catPoint,catVisible,width,height} = nextView;
     visible = catVisible;
-    open.hidden = !visible || paired !== false || !phoneBox;
-    if (!open.hidden) {
-      place(open, phoneBox.left + (phoneBox.width - open.offsetWidth) / 2,
-        phoneBox.top - open.offsetHeight - 5, width, height);
+    if (!visible || paired !== false || !phoneBox) {
+      setMenu(false);
+      if (!form.hidden) hideForm();
+    } else if (!menu.hidden) {
+      placeMenu(view);
     }
-    if (!form.hidden && anchor && visible) {
-      place(form, anchor.left + (anchor.width - form.offsetWidth) / 2,
-        anchor.top - form.offsetHeight - 7, width, height);
-    }
-    if (!visible && !form.hidden && !joining) hideForm();
+    if (!form.hidden && anchor && visible) placeForm(view);
     test.hidden = !visible || paired !== true || testing || now() >= hintUntil;
     if (!test.hidden && catPoint) {
       place(test, catPoint.x - test.offsetWidth / 2, catPoint.y - test.offsetHeight - 8, width, height);
     }
   };
-  const hit = (x, y) => visible && [open, form, test].some(el => {
-    if (el.hidden) return false;
-    const rect = el.getBoundingClientRect();
-    return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
-  });
-  return { update, hit, setPairState, onResult };
+  const hit = (x, y) => visible && (contains(menuZone(),x,y) || [form,test].some(el => {
+    return !el.hidden && contains(el.getBoundingClientRect(),x,y);
+  }));
+  return { update, hit, setPairState, onResult, toggleMenu, pointerMoved, dismissMenu, dismiss };
 }

@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { placeDesktopPhone } from '../renderer/phone-layout.mjs';
+import { placeDesktopPhone, PHONE_MENU_WIDTH, PHONE_MENU_SPACE } from '../renderer/phone-layout.mjs';
 const box=(left,top,right,bottom)=>({left,top,right,bottom});
-const normal={width:1280,height:720,phoneWidth:76,phoneHeight:36};
-const cluster=p=>box(p.left-8,p.top-40,p.left+84,p.top+36);
+const normal={width:1280,height:720,phoneWidth:40,phoneHeight:42};
+const pad=(PHONE_MENU_WIDTH-normal.phoneWidth)/2;
+const cluster=p=>box(p.left-pad,p.top-PHONE_MENU_SPACE,p.left+normal.phoneWidth+pad,p.top+normal.phoneHeight);
 const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
 function assertFits(p,viewport,...obstacles) {
   const r=cluster(p);
@@ -15,7 +16,7 @@ test('no nest: first launch beside the visible cat, within screen including join
   const p=placeDesktopPhone({...normal,cat});
   assertFits(p,normal,cat);
   assert.ok(p.left>cat.right && p.left-cat.right<40);
-  assert.ok(p.top>=cat.top && p.top+36<normal.height);
+  assert.ok(p.top>=cat.top && p.top+normal.phoneHeight<normal.height);
 });
 test('a roaming cat keeps the unpaired phone stationary until it would cover the controls',()=>{
   const cat=box(587,610,693,719);

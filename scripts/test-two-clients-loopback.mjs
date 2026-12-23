@@ -225,14 +225,18 @@ async function clickPhone(p) {
   await p.call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,buttons:1,button:'left',clickCount:1});
   await p.call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,buttons:0,button:'left',clickCount:1});
 }
-// Cold-start invitation controls must be available without a nest, remain
-// available beside an empty bed, and not obstruct the sprite or each other.
-async function assertPhoneAccessible(p, nestExpected, label) {
+// Cold-start phone is icon-only. The two labels only appear together after
+// a real click, with equal measured dimensions and no obstructed hit areas.
+async function assertPhoneAccessible(p, nestExpected, label, expanded=false) {
   await until(()=>p.eval(`(() => {
     const phone=document.getElementById('pair-phone');
+    const menu=document.getElementById('desktop-pair-menu');
+    const invite=document.querySelector('#desktop-pair-controls [data-part="invite"]');
     const join=document.querySelector('#desktop-pair-controls [data-part="open"]');
-    const bed=document.getElementById('desktop-nest');
-    if (bed.hidden===${nestExpected} || phone.hidden || join.hidden || phone.disabled) return false;
+    const bed=document.getElementById('desktop-nest'), expanded=${expanded};
+    if (bed.hidden===${nestExpected} || phone.hidden || phone.disabled ||
+      menu.hidden===expanded || invite.hidden===expanded || join.hidden===expanded ||
+      phone.getAttribute('aria-expanded')!==String(expanded) || phone.textContent.trim()) return false;
     const rect=el=>el.getBoundingClientRect();
     const visible=el=>{
       const r=rect(el), css=getComputedStyle(el);
@@ -240,7 +244,13 @@ async function assertPhoneAccessible(p, nestExpected, label) {
         && r.top>=0 && r.bottom<=innerHeight && css.visibility==='visible'
         && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
     };
-    if (!visible(phone) || !visible(join)) return false;
+    if (!visible(phone)) return false;
+    if(expanded){
+      if(!visible(invite)||!visible(join)) return false;
+      const a=rect(invite),b=rect(join);
+      if(Math.abs(a.width-b.width)>.1 || Math.abs(a.height-b.height)>.1 ||
+        invite.textContent.trim()!=='邀请 TA' || join.textContent.trim()!=='我有邀请') return false;
+    } else if(invite.getClientRects().length || join.getClientRects().length) return false;
     const cat=__pet.cat,quad=cat.quad;
     const w=quad.geometry.parameters.width/2,h=quad.geometry.parameters.height/2;
     const pts=[];
@@ -251,11 +261,13 @@ async function assertPhoneAccessible(p, nestExpected, label) {
     const sprite={left:Math.min(...pts.map(v=>v.x)),right:Math.max(...pts.map(v=>v.x)),
       top:Math.min(...pts.map(v=>v.y)),bottom:Math.max(...pts.map(v=>v.y))};
     const overlaps=(a,b)=>a.left<b.right && a.right>b.left && a.top<b.bottom && a.bottom>b.top;
-    const a=rect(phone),b=rect(join), obstacles=[sprite,...(bed.hidden?[]:[rect(bed)])];
-    return !overlaps(a,b) && obstacles.every(o=>!overlaps(a,o)&&!overlaps(b,o));
+    const targets=[rect(phone),...(expanded?[rect(invite),rect(join)]:[])];
+    const obstacles=[sprite,...(bed.hidden?[]:[rect(bed)])];
+    return targets.every((a,i)=>obstacles.every(o=>!overlaps(a,o)) &&
+      targets.slice(i+1).every(b=>!overlaps(a,b)));
   })()`),label);
 }
-async function captureBeforeNest(p) {
+async function captureBeforeNest(p, filename='aria-phone-before-nest.png') {
   await p.call('Emulation.setDefaultBackgroundColorOverride',{color:{r:249,g:242,b:236,a:1}});
   const clip=await p.eval(`(() => {
     const cat=__pet.cat,quad=cat.quad,w=quad.geometry.parameters.width/2,h=quad.geometry.parameters.height/2;
@@ -264,7 +276,7 @@ async function captureBeforeNest(p) {
       const v=cat.root.position.clone().set(x,y,0).applyMatrix4(quad.matrixWorld).project(__pet.camera);
       pts.push({x:(v.x+1)*innerWidth/2,y:(1-v.y)*innerHeight/2});
     }
-    const r=[...document.querySelectorAll('#pair-phone,#pair-phone-speech,#desktop-pair-controls [data-part="open"]')]
+    const r=[...document.querySelectorAll('#pair-phone,#pair-phone-speech,#desktop-pair-menu')]
       .filter(el=>!el.hidden).map(el=>el.getBoundingClientRect());
     const left=Math.max(0,Math.floor(Math.min(...r.map(v=>v.left),...pts.map(v=>v.x))-16));
     const top=Math.max(0,Math.floor(Math.min(...r.map(v=>v.top),...pts.map(v=>v.y))-16));
@@ -273,7 +285,7 @@ async function captureBeforeNest(p) {
     return {x:left,y:top,width:right-left,height:bottom-top,scale:1};
   })()`);
   const shot=await p.call('Page.captureScreenshot',{format:'png',clip});
-  writeFileSync('aria-phone-before-nest.png',Buffer.from(shot.data,'base64'));
+  writeFileSync(filename,Buffer.from(shot.data,'base64'));
 }
 // Validate the *actual rendered* rectangles, not merely visible text.
 async function assertBubbleAvoidance(p, ids) {
@@ -305,7 +317,7 @@ async function assertBubbleAvoidance(p, ids) {
 function isolatedWindowsClipboard() {
   const base64=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
     '[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string](Get-Clipboard -Raw)))'],
-    {encoding:'utf8',timeout:3000}).trim();
+    {encoding:'utf8',timeout:15000}).trim();
   return Buffer.from(base64,'base64').toString('utf8').replace(/\r\n/g,'\n');
 }
 if (process.argv.includes('--verify-nest-restart')) {
@@ -345,12 +357,24 @@ try {
   await pa.eval("__pet.brain.tonightAwake=true; __pet.brain.setState('sit',120)");
   await assertPhoneAccessible(pa,false,'Fresh A did not expose the desktop phone without a nest');
   await assertPhoneAccessible(pb,false,'Fresh B did not expose the desktop invite controls without a nest');
+  await captureBeforeNest(pa);
+  const beforePhoneTap=await value(a,'inviteOut');
   await clickPhone(pa);
+  await assertPhoneAccessible(pa,false,'Phone did not reveal two equal-size labels',true);
+  assert.equal(await value(a,'inviteOut'),beforePhoneTap,'Phone tap incorrectly generated an invitation');
+  await captureBeforeNest(pa,'aria-phone-menu.png');
+  // A second tap closes both labels, then the actual Invite action generates.
+  await clickPhone(pa);
+  await assertPhoneAccessible(pa,false,'Second tap did not close labels');
+  await clickPhone(pa);
+  await assertPhoneAccessible(pa,false,'Phone labels did not reopen',true);
+  await clickPairControl(pa,'invite');
   await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
+  await assertPhoneAccessible(pa,false,'Invite action did not close both labels');
   const old=await until(()=>value(a,'inviteOut'),'First invitation before any nest');
   if (isolatedWindowsClipboard() !== old) throw Error('Cold-start phone did not copy the entire invitation');
   await assertBubbleAvoidance(pa,['pair-phone-speech']);
-  await captureBeforeNest(pa);
+  await captureBeforeNest(pa,'aria-phone-copy.png');
   // Synthetic renderer-only status checks supplement the real sends below.
   // This verifies visible, readable, nonblocking feedback even for a legacy status.
   for(const [status,label] of [
@@ -375,10 +399,12 @@ try {
     return b.width > 0 && Math.abs(b.y+b.height/2-a.y-a.height/2)<55 && Math.abs(b.x-a.x)<260;
   })()`),'Telephone did not sit by the nest');
   await clickPhone(pa);
+  await clickPairControl(pa,'invite');
   await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
   if (isolatedWindowsClipboard() !== old || await value(a,'inviteOut') !== old)
     throw Error('Docking changed the valid cold-start invitation');
   await clickPhone(pa);
+  await clickPairControl(pa,'invite');
   await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
   if (isolatedWindowsClipboard() !== old || await value(a,'inviteOut') !== old) throw Error('Repeated click changed a valid invitation');
   // The phone invitation is a real action. A concurrent synthetic result
@@ -406,14 +432,27 @@ try {
   await until(()=>pa.eval("document.getElementById('desktop-nest').hidden"),'Nest did not reset after telephone test');
   await assertPhoneAccessible(pa,false,'Phone disappeared after resetting nest');
   await clickPhone(pa);
+  await clickPairControl(pa,'invite');
   await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
   if (isolatedWindowsClipboard() !== old || await value(a,'inviteOut') !== old)
     throw Error('Resetting the nest changed the valid invitation');
   await click(a,'chooseInvite');
-  await until(()=>a.eval("!document.getElementById('createInvite').disabled"),'Refresh invitation available');
+  await until(()=>a.eval("!document.getElementById('createInvite').disabled"),'Copy invitation available');
   await click(a,'createInvite');
-  const invite=await until(async()=>{const v=await value(a,'inviteOut');return v&&v!==old?v:false;},'Refreshed invitation');
-  await click(a,'copyInvite');await waitText(a,'inviteCopyStatus','已完整复制');
+  await waitText(a,'cuddleStatus','已复制');
+  assert.equal(await value(a,'inviteOut'),old,'Settings copy invalidated the existing invite');
+  assert.equal(isolatedWindowsClipboard(),old);
+  // A deliberate cancel in less-frequent management is the only way to
+  // replace a still-valid invite; repeated copying never reissues it.
+  await a.eval("document.getElementById('moreSettings').open=true;document.getElementById('pairManagement').open=true");
+  await click(a,'unlinkCuddle');
+  await until(()=>a.eval("state.relay.paired===false"),'Cancel old invitation failed');
+  await a.eval("document.getElementById('pairManagement').open=false;document.getElementById('moreSettings').open=false");
+  await click(a,'createInvite');
+  const invite=await until(async()=>{const v=await value(a,'inviteOut');return v&&v!==old?v:false;},'New invitation after deliberate cancel');
+  await waitText(a,'cuddleStatus','已复制');assert.equal(isolatedWindowsClipboard(),invite);
+  await clickPhone(pb);
+  await assertPhoneAccessible(pb,false,'Recipient phone labels did not expand',true);
   await clickPairControl(pb,'open');
   await until(() => pb.eval("!document.querySelector('#desktop-pair-controls form').hidden"),'Desktop paste form opened');
   await pasteAndJoinDesktop(pb,old);
@@ -472,7 +511,9 @@ try {
     trials.push({direction,frame,used:0});
   }
   await sleep(1100);
+  await a.eval("document.getElementById('moreSettings').open=true;document.getElementById('pairManagement').open=true");
   await click(a,'testCuddle');await waitText(a,'testCuddleStatus','本机已用过免费测试');
+  await a.eval("document.getElementById('pairManagement').open=false;document.getElementById('moreSettings').open=false");
   // Keep B's actual pointer held across A's send and the relay's reply.
   const held = await catPoint(pb);
   const moveTo = {x:held.x+24, y:held.y-15};

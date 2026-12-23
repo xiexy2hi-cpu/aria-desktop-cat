@@ -1,18 +1,19 @@
 // Treat the telephone as a desktop prop, not as part of the cat's sprite.
-// Reserve room for the receive-invite button above it as well as the icon.
+// Reserve the expanded two-button stack above the phone even when closed.
+// This prevents its click from moving the prop or covering the cat.
 const EDGE = 12;
 const GAP = 10;
-const JOIN_SPACE = 40;
-const JOIN_EXTRA_WIDTH = 16;
+export const PHONE_MENU_WIDTH = 96;
+export const PHONE_MENU_SPACE = 75; // two 32px labels + 5px gap + 6px from phone
 const clamp = (v, lo, hi) => Math.round(Math.max(lo, Math.min(Math.max(lo, hi), v)));
 const intersects = (a, b) => a.left < b.right + GAP && a.right > b.left - GAP
   && a.top < b.bottom + GAP && a.bottom > b.top - GAP;
 
 export function placeDesktopPhone({ width, height, phoneWidth, phoneHeight, cat, nest, previous }) {
-  const halfExtra = JOIN_EXTRA_WIDTH / 2;
+  const halfExtra = Math.max(0, (Math.min(PHONE_MENU_WIDTH, width - EDGE * 2) - phoneWidth) / 2);
   const safeLeft = EDGE + halfExtra;
   const safeRight = width - phoneWidth - EDGE - halfExtra;
-  const safeTop = EDGE + JOIN_SPACE;
+  const safeTop = EDGE + PHONE_MENU_SPACE;
   const safeBottom = height - phoneHeight - EDGE;
   const make = (x, y) => {
     const left = clamp(x, safeLeft, safeRight);
@@ -20,7 +21,7 @@ export function placeDesktopPhone({ width, height, phoneWidth, phoneHeight, cat,
     return { left, top };
   };
   const cluster = p => ({
-    left:p.left-halfExtra, top:p.top-JOIN_SPACE,
+    left:p.left-halfExtra, top:p.top-PHONE_MENU_SPACE,
     right:p.left+phoneWidth+halfExtra, bottom:p.top+phoneHeight,
   });
   const blockers = [cat,nest].filter(Boolean);
@@ -40,9 +41,9 @@ export function placeDesktopPhone({ width, height, phoneWidth, phoneHeight, cat,
   const center = (anchor.left + anchor.right - phoneWidth)/2;
   const candidates = [
     make(right,y), make(left,y),
-    make(right,anchor.top-JOIN_SPACE), make(left,anchor.top-JOIN_SPACE),
+    make(right,anchor.top-PHONE_MENU_SPACE), make(left,anchor.top-PHONE_MENU_SPACE),
     make(center,anchor.top-GAP-phoneHeight),
-    make(center,anchor.bottom+GAP+JOIN_SPACE),
+    make(center,anchor.bottom+GAP+PHONE_MENU_SPACE),
     make(safeRight,safeBottom), make(safeLeft,safeBottom),
     make(safeRight,safeTop), make(safeLeft,safeTop),
   ];

@@ -10,6 +10,9 @@ export async function verifyCompactSettings(c, until) {
     return { version:state.version, autoStart:el('openAtLogin').checked,
       common:['openAtLogin','mute','show','hide'].every(id=>visible(el(id).closest('label')||el(id))),
       size:visible(document.querySelector('[data-scale]')), pair:visible(el('pairActions')),
+      twoTabs:el('chooseInvite').textContent==='我要邀请'&&el('chooseJoin').textContent==='接受邀请',
+      inviteOnly:[...el('invitePanel').querySelectorAll('button,input,textarea')].filter(visible).map(x=>x.id).join()==='createInvite',
+      publicCode:visible(el('publicFreeCode'))&&!visible(el('useFreeCode')),
       moreClosed:!!more&&!more.open, relayClosed:!!relay&&!relay.open&&relay.hidden,
       advancedHidden:!visible(el('relayUrl'))&&!visible(el('resetNest'))&&!visible(el('manualInvite')),
       hasNoHorizontalScroll:document.documentElement.scrollWidth<=innerWidth+1 };
@@ -17,9 +20,13 @@ export async function verifyCompactSettings(c, until) {
   let latest;
   const initial = await until(async()=>{
     const s=latest=await read();return s.version && s.common && s.size && s.pair && s.moreClosed &&
-      s.relayClosed && s.advancedHidden && s.hasNoHorizontalScroll && s;
+      s.relayClosed && s.twoTabs && s.inviteOnly && s.publicCode && s.advancedHidden && s.hasNoHorizontalScroll && s;
   },'Initial settings are not compact and readable').catch(error=>{throw Error(error.message+' | '+JSON.stringify(latest))});
   assert.equal(initial.autoStart,true,'New isolated profile did not default to auto-start');
+
+  await c.eval("document.getElementById('chooseJoin').click()");
+  await until(()=>c.eval("!document.getElementById('joinPanel').hidden && document.getElementById('invitePanel').hidden && document.activeElement.id==='inviteIn'"),'Receive invite tab did not focus its only input');
+  await c.eval("document.getElementById('chooseInvite').click()");
 
   // Visual evidence is captured separately from the single installed
   // normal package (no competing overlapping settings window).

@@ -106,33 +106,13 @@ test('refreshing a pending invite replaces the shown code without requiring a de
   assert.equal(vm.runInContext('cuddleCredential.pairId', context), pairId);
 });
 
-test('pairing status sits directly under the invitation and copying leaves that status visible', async () => {
+test('invitation has one copy control and status immediately below the tabs, with a hidden fallback', () => {
   const settings = readFileSync(join(root, 'renderer', 'settings.html'), 'utf8');
-  assert.match(settings, /<output id="inviteCodeOnly" aria-label="配对码"><\/output>/);
-  assert.match(settings, /请完整复制，无需删除任何文字/);
-  assert.match(settings, /id="inviteCodeOnly"[\s\S]+?<\/div>\s*<\/div>\s*<\/div>\s*<div [^>]*id="cuddleStatus"/);
-  assert.match(settings, /<details id="manualInvite" hidden>[\s\S]+?id="inviteOut"/);
-
-  const invite = 'Aria贴贴配对\nhttps://test.workers.dev\n123456 789ABC DEFGHJ KMNPQR ST';
-  const nodes = {
-    '#inviteOut': { value: invite },
-    '#cuddleStatus': { textContent: '等待对方加入' },
-    '#inviteCopyStatus': { textContent: '' },
-    '#copyInvite': { disabled: false, addEventListener(_, fn) { this.click = fn; } },
-  };
-  const start = settings.indexOf("  $('#copyInvite').addEventListener");
-  const end = settings.indexOf("  $('#joinInvite').addEventListener", start);
-  let clipboard;
-  vm.runInNewContext(settings.slice(start, end), {
-    $: (selector) => nodes[selector],
-    window: { pet: { async copyText(value) { clipboard = value; } } },
-  });
-  await nodes['#copyInvite'].click();
-  assert.equal(clipboard, invite);
-  assert.equal(nodes['#cuddleStatus'].textContent, '等待对方加入');
-  assert.match(nodes['#inviteCopyStatus'].textContent, /已完整复制/);
+  assert.match(settings, /id="invitePanel">\s*<button[^>]+id="createInvite">复制邀请码<\/button>\s*<\/div>/);
+  assert.match(settings, /id="joinPanel" hidden>\s*<textarea id="inviteIn"[\s\S]+?<button[^>]+id="joinInvite">确认配对<\/button>\s*<\/div>\s*<div[^>]+id="cuddleStatus"/);
+  assert.match(settings, /<div id="manualInvite" hidden>\s*<textarea id="inviteOut"[^>]+readonly/);
+  assert.doesNotMatch(settings, /id="(copyInvite|inviteCodeCard|inviteCopyStatus)"/);
 });
-
 test('the paired device list distinguishes peer offline from unknown while disconnected', () => {
   const settings = readFileSync(join(root, 'renderer', 'settings.html'), 'utf8');
   const start = settings.indexOf('  function renderPairRoster(');

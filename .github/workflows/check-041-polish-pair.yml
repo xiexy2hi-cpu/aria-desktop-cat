@@ -96,6 +96,8 @@ jobs:
             aria-pair-e2e-results.json
             aria-phone-invite-ui.png
             aria-phone-before-nest.png
+            aria-phone-menu.png
+            aria-phone-copy.png
             aria-settings-paired.png
             aria-settings-feedback.png
             aria-genuine-concurrent-bubbles.png
