@@ -305,12 +305,16 @@ window.addEventListener('pointermove', (e) => {
     setInteractive(true);
     return;
   }
-  desktopPairControls.pointerMoved(e.clientX,e.clientY);
-  refreshPointerInteraction();
+  desktopPairControls.pointerMoved(e.clientX,e.clientY,e.target);
+  if (desktopPairControls.containsTarget(e.target)) setInteractive(true);
+  else refreshPointerInteraction();
 });
 
 window.addEventListener('pointerdown', (e) => {
   rememberPointer(e);
+  // Native hit testing can briefly lag a newly shown control. A delivered
+  // event targeting the actual label/form is definitive, not a cat press.
+  if (desktopPairControls.containsTarget(e.target)) { setInteractive(true); return; }
   if (!phoneHit(e.clientX,e.clientY)) desktopPairControls.dismiss();
   if (signalMenu.contains(e.target)) return;
   if (e.button === 0) signalMenu.close();
@@ -400,7 +404,12 @@ window.addEventListener('keydown', (e) => {
     dismissSignalMenu();
   }
 });
-window.addEventListener('blur', () => { desktopPairControls.dismissMenu(); dismissSignalMenu(); });
+window.addEventListener('blur', () => {
+  // Windows can blur the transparent overlay while crossing the small gap
+  // to another label. Genuine outside movement/click still dismisses it.
+  if (!desktopPairControls.menuAt(lastPointer.x,lastPointer.y)) desktopPairControls.dismissMenu();
+  dismissSignalMenu();
+});
 window.addEventListener('resize', () => { desktopPairControls.dismissMenu(); dismissSignalMenu(); });
 
 window.addEventListener('dblclick', (e) => {
@@ -408,9 +417,17 @@ window.addEventListener('dblclick', (e) => {
 });
 
 // 鼠标离开窗口时兜底恢复穿透
-window.addEventListener('pointerleave', () => {
+window.addEventListener('pointerleave', (e) => {
   nestPreview.hide();
   signalMenu.close();
+  // A native leave at the transparent gap is not a departure from the menu.
+  // Preserve the input gate until an actual move outside the corridor.
+  const withinViewport=e.clientX >= 0 && e.clientY >= 0 && e.clientX < innerWidth && e.clientY < innerHeight;
+  if (desktopPairControls.menuAt(e.clientX,e.clientY,e.relatedTarget) ||
+      (withinViewport && desktopPairControls.menuAt(lastPointer.x,lastPointer.y))) {
+    setInteractive(true);
+    return;
+  }
   desktopPairControls.dismissMenu();
   lastPointer.inside = false;
   pointerRevision++;

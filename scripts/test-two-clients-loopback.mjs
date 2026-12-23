@@ -56,14 +56,51 @@ const receive = p=>p.eval(`(() => {
 const usage=(c,count)=>until(()=>c.eval(`state.relay?.trialUsed===${count}`),'Expected usage '+count);
 async function clickPairControl(c, part) {
   const sel=JSON.stringify('#desktop-pair-controls [data-part="'+part+'"]');
-  const {x,y}=await until(()=>c.eval(`(() => {
-    const el=document.querySelector(${sel});
-    if (!el || el.hidden || el.disabled || !el.getClientRects().length) return false;
-    const r=el.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};
-  })()`),'Desktop pair control not available: '+part);
-  await c.call('Input.dispatchMouseEvent',{type:'mouseMoved',x,y,buttons:0});
-  await c.call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,buttons:1,button:'left',clickCount:1});
-  await c.call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,buttons:0,button:'left',clickCount:1});
+  const label=part==='invite'||part==='open';
+  if(label) await startPhoneTrace(c);
+  let point;
+  const probeAt=()=>c.eval(`(() => {
+    const el=document.querySelector(${sel}), hit=document.elementFromPoint(${point.x},${point.y});
+    return {hittable:!!el&&!el.hidden&&!el.disabled&&!!el.getClientRects().length&&el.contains(hit),
+      actualTarget:hit?.id||hit?.dataset?.part||hit?.tagName,interactive:__pet.interactive,
+      menuHidden:document.getElementById('desktop-pair-menu').hidden};
+  })()`);
+  try {
+    point=await until(()=>c.eval(`(() => {
+      const el=document.querySelector(${sel});
+      if (!el || el.hidden || el.disabled || !el.getClientRects().length) return false;
+      const r=el.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};
+    })()`),'Desktop pair control not available: '+part);
+    const {x,y}=point;
+    if(label) {
+      const before=await probeAt();
+      assert.ok(before.hittable,'Label not hit-testable before move: '+JSON.stringify(before));
+    }
+    await c.call('Input.dispatchMouseEvent',{type:'mouseMoved',x,y,buttons:0});
+    if(label) {
+      const moved=await probeAt();
+      assert.ok(moved.hittable&&moved.interactive,'Label lost native hit after moving from phone: '+JSON.stringify(moved));
+    }
+    await c.call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,buttons:1,button:'left',clickCount:1});
+    try {
+      if(label) {
+        const pressed=await probeAt();
+        assert.ok(pressed.hittable,'Label disappeared on pointerdown: '+JSON.stringify(pressed));
+      }
+    } finally {
+      await c.call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,buttons:0,button:'left',clickCount:1});
+    }
+    if(label) {
+      await until(async()=>{
+        const state=await phoneProbe(c);
+        return state.menuHidden && state.events.some(e=>e.type==='click'&&e.target===part);
+      },'Actual label click did not close the menu: '+part,2500);
+      if(part==='open') await until(()=>c.eval("!document.querySelector('#desktop-pair-controls form').hidden"),'Actual receive label did not open paste form',2500);
+    }
+  } catch(error) {
+    if(!label) throw error;
+    throw Error(error.message+' | target '+JSON.stringify(point)+' | '+JSON.stringify(await phoneProbe(c)));
+  }
 }
 async function pasteAndJoinDesktop(c, invite) {
   await c.eval(`(() => {
@@ -246,9 +283,15 @@ async function phoneProbe(p) {
     return {expanded:phone.getAttribute('aria-expanded'),phoneHidden:phone.hidden,
       menuHidden:menu.hidden,labels:buttons.map(b=>({hidden:b.hidden,rect:rect(b)})),
       phoneRect:box,menuRect:rect(menu),hit:hit?.id||hit?.tagName,focused:document.hasFocus(),
+      speech:document.getElementById('pair-phone-speech').textContent,phoneDisabled:phone.disabled,
+      formHidden:document.querySelector('#desktop-pair-controls form').hidden,
       visible:document.visibilityState,interactive:__pet.interactive,
       events:window.__phoneQa?.entries||[]};
   })()`);
+}
+async function waitPhoneCopy(c) {
+  try { await waitText(c,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。'); }
+  catch(error) { throw Error(error.message+' | '+JSON.stringify(await phoneProbe(c))); }
 }
 async function clickPhone(p, expectedExpanded) {
   const {x,y}=await until(()=>p.eval(`(() => {
@@ -425,15 +468,14 @@ try {
   console.log('After phone screenshot: '+JSON.stringify({expanded:afterCapture.expanded,
     menuHidden:afterCapture.menuHidden,focused:afterCapture.focused,
     events:afterCapture.events.slice(-12)}));
-  if(afterCapture.menuHidden){
-    // The toggle was already proven above. If capture dismissed the menu,
-    // deliberately reopen for the separate invitation-copy test.
-    await assertPhoneAccessible(pa,false,'Screenshot left inconsistent menu state');
-    await clickPhone(pa,false);
-  }
+  // A genuine outside move dismisses the menu; prove that separately, then
+  // reopen before selecting a label with no screenshot/focus step in between.
+  await pa.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0,buttons:0});
+  await assertPhoneAccessible(pa,false,'Outside movement did not close both labels');
+  await clickPhone(pa,false);
   await assertPhoneAccessible(pa,false,'Both labels must be open before selecting Invite',true);
   await clickPairControl(pa,'invite');
-  await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
+  await waitPhoneCopy(pa);
   await assertPhoneAccessible(pa,false,'Invite action did not close both labels');
   const old=await until(()=>value(a,'inviteOut'),'First invitation before any nest');
   if (isolatedWindowsClipboard() !== old) throw Error('Cold-start phone did not copy the entire invitation');
@@ -464,12 +506,12 @@ try {
   })()`),'Telephone did not sit by the nest');
   await clickPhone(pa);
   await clickPairControl(pa,'invite');
-  await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
+  await waitPhoneCopy(pa);
   if (isolatedWindowsClipboard() !== old || await value(a,'inviteOut') !== old)
     throw Error('Docking changed the valid cold-start invitation');
   await clickPhone(pa);
   await clickPairControl(pa,'invite');
-  await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
+  await waitPhoneCopy(pa);
   if (isolatedWindowsClipboard() !== old || await value(a,'inviteOut') !== old) throw Error('Repeated click changed a valid invitation');
   // The phone invitation is a real action. A concurrent synthetic result
   // recreates the reported overlapping double-bubble case while docked.
@@ -497,7 +539,7 @@ try {
   await assertPhoneAccessible(pa,false,'Phone disappeared after resetting nest');
   await clickPhone(pa);
   await clickPairControl(pa,'invite');
-  await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
+  await waitPhoneCopy(pa);
   if (isolatedWindowsClipboard() !== old || await value(a,'inviteOut') !== old)
     throw Error('Resetting the nest changed the valid invitation');
   await click(a,'chooseInvite');

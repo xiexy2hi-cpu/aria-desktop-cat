@@ -24,6 +24,8 @@ function fixture(api,onInvite) {
   let now=1_000;
   const parts=Object.fromEntries(['menu','invite','open','form','input','status','close','submit','test','phone'].map(x=>[x,new Element(x)]));
   parts.close.hidden=parts.phone.hidden=false;
+  parts.menu.contains=target=>target===parts.invite||target===parts.open;
+  parts.form.contains=target=>target===parts.input||target===parts.submit||target===parts.close;
   const doc={body:{append(){}},createElement:()=>({querySelector:(s)=>parts[s.match(/="([^"]+)"/)[1]]})};
   const controls=makeDesktopPairControls({doc,api,phone:parts.phone,onInvite,now:()=>now});
   const tick=(catVisible=true)=>controls.update({catVisible,phoneBox:{left:300,top:430,right:340,bottom:472,width:40,height:42},catPoint:{x:250,y:460},width:640,height:480});
@@ -155,4 +157,19 @@ test('menu closes on second phone tap, outside, Escape, invisible desktop, and c
   assert.ok(p.menu.hidden&&p.invite.hidden&&p.open.hidden);
   c.toggleMenu();
   assert.equal(p.menu.hidden,true);
+});
+
+test('native boundary transitions and actual label targets preserve the input corridor while outside motion dismisses',()=>{
+  const {parts:p,controls:c,tick}=fixture({});
+  c.setPairState({paired:false});
+  tick(); c.toggleMenu();
+  assert.equal(c.menuAt(320,425),true); // native gap
+  assert.equal(c.menuAt(-1,-1,p.open),true); // actual related target is authoritative
+  assert.equal(c.containsTarget(p.open),true);
+  c.pointerMoved(-1,-1,p.invite); // target delivered during layout boundary
+  assert.equal(p.menu.hidden,false);
+  c.pointerMoved(150,200,{});
+  assert.equal(p.menu.hidden,true);
+  assert.equal(c.menuAt(320,425),false);
+  assert.equal(c.containsTarget(p.open),false);
 });

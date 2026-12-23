@@ -164,8 +164,13 @@ export function makeDesktopPairControls({ doc, api, phone, onInvite, now = () =>
     setMenu(show);
     if (show) placeMenu(view);
   };
-  const pointerMoved = (x,y) => {
-    if (!menu.hidden && !contains(menuZone(),x,y)) dismissMenu();
+  const includesTarget = (element,target) => Boolean(target && !element.hidden &&
+    (element===target || element.contains?.(target)));
+  const containsTarget = target => [menu,form,test].some(el=>includesTarget(el,target));
+  const menuAt = (x,y,target) => !menu.hidden &&
+    (contains(menuZone(),x,y) || includesTarget(menu,target) || (phone && includesTarget(phone,target)));
+  const pointerMoved = (x,y,target) => {
+    if (!menu.hidden && !menuAt(x,y,target)) dismissMenu();
   };
   const update = (nextView) => {
     view = nextView;
@@ -186,5 +191,5 @@ export function makeDesktopPairControls({ doc, api, phone, onInvite, now = () =>
   const hit = (x, y) => visible && (contains(menuZone(),x,y) || [form,test].some(el => {
     return !el.hidden && contains(el.getBoundingClientRect(),x,y);
   }));
-  return { update, hit, setPairState, onResult, toggleMenu, pointerMoved, dismissMenu, dismiss };
+  return { update, hit, setPairState, onResult, toggleMenu, pointerMoved, menuAt, containsTarget, dismissMenu, dismiss };
 }
