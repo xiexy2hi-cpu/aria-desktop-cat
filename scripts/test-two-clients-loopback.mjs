@@ -214,21 +214,66 @@ async function verifyRestingInNest(p) {
     assert.ok(Number.isFinite(v.home) && Math.abs(v.x-v.home)<.02,'Nest cat drifted off center');
   }
 }
-async function clickPhone(p) {
+// A real top-level blur/leave intentionally dismisses the popover. Keep a
+// short renderer event trace to distinguish that from a missed/toggled click.
+async function startPhoneTrace(p) {
+  await p.eval(`(() => {
+    window.__phoneQa?.stop();
+    const controller=new AbortController(), entries=[];
+    const phone=document.getElementById('pair-phone'), menu=document.getElementById('desktop-pair-menu');
+    const push=(type,e)=> {
+      entries.push({type,target:e?.target?.id || e?.target?.dataset?.part || e?.target?.tagName,
+        x:e?.clientX,y:e?.clientY,buttons:e?.buttons,time:Math.round(performance.now()),
+        expanded:phone.getAttribute('aria-expanded'),menuHidden:menu.hidden,focused:document.hasFocus(),
+        visible:document.visibilityState,interactive:__pet.interactive});
+      if(entries.length>60) entries.shift();
+    };
+    for(const type of ['pointermove','pointerdown','pointerup','click','pointerleave','pointercancel','focus','blur','visibilitychange','resize']){
+      window.addEventListener(type,e=>push(type,e),{capture:true,signal:controller.signal});
+    }
+    const observer=new MutationObserver(()=>push('menu-state'));
+    observer.observe(phone,{attributes:true,attributeFilter:['aria-expanded']});
+    observer.observe(menu,{attributes:true,attributeFilter:['hidden']});
+    window.__phoneQa={entries,stop(){controller.abort();observer.disconnect();}};
+  })()`);
+}
+async function phoneProbe(p) {
+  return p.eval(`(() => {
+    const phone=document.getElementById('pair-phone'),menu=document.getElementById('desktop-pair-menu');
+    const buttons=[...menu.querySelectorAll('button')];
+    const rect=e=>e.getBoundingClientRect().toJSON();
+    const box=rect(phone),hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
+    return {expanded:phone.getAttribute('aria-expanded'),phoneHidden:phone.hidden,
+      menuHidden:menu.hidden,labels:buttons.map(b=>({hidden:b.hidden,rect:rect(b)})),
+      phoneRect:box,menuRect:rect(menu),hit:hit?.id||hit?.tagName,focused:document.hasFocus(),
+      visible:document.visibilityState,interactive:__pet.interactive,
+      events:window.__phoneQa?.entries||[]};
+  })()`);
+}
+async function clickPhone(p, expectedExpanded) {
   const {x,y}=await until(()=>p.eval(`(() => {
     const el=document.getElementById('pair-phone');
     if(!el || el.hidden || el.disabled) return false;
     const box=el.getBoundingClientRect();
     return {x:Math.round(box.x+box.width/2),y:Math.round(box.y+box.height/2)};
   })()`),'Desktop phone not available');
+  const check=async phase=>{
+    if(expectedExpanded===undefined) return;
+    const state=await phoneProbe(p);
+    if(state.expanded!==String(expectedExpanded) || state.menuHidden===expectedExpanded)
+      throw Error(`Phone changed before ${phase}: ${JSON.stringify(state)}`);
+  };
+  await check('moving to the phone');
   await p.call('Input.dispatchMouseEvent',{type:'mouseMoved',x,y,buttons:0});
+  await check('pressing the phone');
   await p.call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,buttons:1,button:'left',clickCount:1});
   await p.call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,buttons:0,button:'left',clickCount:1});
 }
 // Cold-start phone is icon-only. The two labels only appear together after
 // a real click, with equal measured dimensions and no obstructed hit areas.
 async function assertPhoneAccessible(p, nestExpected, label, expanded=false) {
-  await until(()=>p.eval(`(() => {
+  try {
+    await until(()=>p.eval(`(() => {
     const phone=document.getElementById('pair-phone');
     const menu=document.getElementById('desktop-pair-menu');
     const invite=document.querySelector('#desktop-pair-controls [data-part="invite"]');
@@ -266,9 +311,11 @@ async function assertPhoneAccessible(p, nestExpected, label, expanded=false) {
     return targets.every((a,i)=>obstacles.every(o=>!overlaps(a,o)) &&
       targets.slice(i+1).every(b=>!overlaps(a,b)));
   })()`),label);
+  } catch(error) {
+    throw Error(error.message+' | '+JSON.stringify(await phoneProbe(p)));
+  }
 }
 async function captureBeforeNest(p, filename='aria-phone-before-nest.png') {
-  await p.call('Emulation.setDefaultBackgroundColorOverride',{color:{r:249,g:242,b:236,a:1}});
   const clip=await p.eval(`(() => {
     const cat=__pet.cat,quad=cat.quad,w=quad.geometry.parameters.width/2,h=quad.geometry.parameters.height/2;
     const pts=[];
@@ -357,17 +404,34 @@ try {
   await pa.eval("__pet.brain.tonightAwake=true; __pet.brain.setState('sit',120)");
   await assertPhoneAccessible(pa,false,'Fresh A did not expose the desktop phone without a nest');
   await assertPhoneAccessible(pb,false,'Fresh B did not expose the desktop invite controls without a nest');
+  await pa.call('Emulation.setDefaultBackgroundColorOverride',{color:{r:249,g:242,b:236,a:1}});
   await captureBeforeNest(pa);
   const beforePhoneTap=await value(a,'inviteOut');
-  await clickPhone(pa);
+  await startPhoneTrace(pa);
+  await clickPhone(pa,false);
   await assertPhoneAccessible(pa,false,'Phone did not reveal two equal-size labels',true);
   assert.equal(await value(a,'inviteOut'),beforePhoneTap,'Phone tap incorrectly generated an invitation');
-  await captureBeforeNest(pa,'aria-phone-menu.png');
-  // A second tap closes both labels, then the actual Invite action generates.
-  await clickPhone(pa);
+  // Prove successive real taps with no screenshot/Emulation in between:
+  // capture can move native focus and dismiss the menu independently.
+  await clickPhone(pa,true);
   await assertPhoneAccessible(pa,false,'Second tap did not close labels');
-  await clickPhone(pa);
+  await sleep(180);
+  await assertPhoneAccessible(pa,false,'Closed labels reopened without a new tap');
+  console.log('Real phone toggle: closed -> open -> closed, stable for subsequent render frames');
+  await clickPhone(pa,false);
   await assertPhoneAccessible(pa,false,'Phone labels did not reopen',true);
+  await captureBeforeNest(pa,'aria-phone-menu.png');
+  const afterCapture=await phoneProbe(pa);
+  console.log('After phone screenshot: '+JSON.stringify({expanded:afterCapture.expanded,
+    menuHidden:afterCapture.menuHidden,focused:afterCapture.focused,
+    events:afterCapture.events.slice(-12)}));
+  if(afterCapture.menuHidden){
+    // The toggle was already proven above. If capture dismissed the menu,
+    // deliberately reopen for the separate invitation-copy test.
+    await assertPhoneAccessible(pa,false,'Screenshot left inconsistent menu state');
+    await clickPhone(pa,false);
+  }
+  await assertPhoneAccessible(pa,false,'Both labels must be open before selecting Invite',true);
   await clickPairControl(pa,'invite');
   await waitText(pa,'pair-phone-speech','邀请复制好啦！整段发给 TA，我在这儿等。');
   await assertPhoneAccessible(pa,false,'Invite action did not close both labels');
