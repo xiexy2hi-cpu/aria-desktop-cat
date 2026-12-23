@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs';
 export async function verifyCompactSettings(c, until) {
   const read = () => c.eval(`(() => {
     const el=id=>document.getElementById(id);
-    const visible=e=>!!(e && e.getClientRects().length && getComputedStyle(e).visibility!=='hidden');
+    const visible=e=>!!(e && !e.closest('[hidden],details:not([open])') && e.getClientRects().length && getComputedStyle(e).visibility!=='hidden' && getComputedStyle(e).display!=='none');
     const more=el('moreSettings'), relay=el('relayAdvanced');
     return { version:state.version, autoStart:el('openAtLogin').checked,
       common:['openAtLogin','mute','show','hide'].every(id=>visible(el(id).closest('label')||el(id))),
@@ -15,10 +15,11 @@ export async function verifyCompactSettings(c, until) {
       advancedHidden:!visible(el('relayUrl'))&&!visible(el('resetNest')),
       hasNoHorizontalScroll:document.documentElement.scrollWidth<=innerWidth+1 };
   })()`);
+  let latest;
   const initial = await until(async()=>{
-    const s=await read();return s.version && s.common && s.size && s.pair && s.moreClosed &&
+    const s=latest=await read();return s.version && s.common && s.size && s.pair && s.moreClosed &&
       s.relayClosed && s.advancedHidden && s.hasNoHorizontalScroll && s;
-  },'Initial settings are not compact and readable');
+  },'Initial settings are not compact and readable').catch(error=>{throw Error(error.message+' | '+JSON.stringify(latest))});
   assert.equal(initial.autoStart,true,'New isolated profile did not default to auto-start');
   const shot=await c.call('Page.captureScreenshot',{format:'png'});
   writeFileSync('aria-settings-compact.png',Buffer.from(shot.data,'base64'));

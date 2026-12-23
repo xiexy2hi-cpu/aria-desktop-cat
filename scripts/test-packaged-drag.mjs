@@ -176,19 +176,22 @@ try {
   }, 'Valid edge drop was not saved');
   // While unpaired, the settings entry should be reachable from the cat
   // with a single context-menu gesture and a direct button, not via the tray.
+  await until(()=>evaluate("__pet.brain.state==='sit' && !__pet.brain.dragging && __pet.brain.y===0"),'Nest cat did not settle before right-click');
   const center=await evaluate(`(() => {
     const {cat,camera}=__pet;
-    const p=cat.root.getWorldPosition(cat.root.position.clone());p.y+=.62;p.project(camera);
+    const q=cat.quad;const uv=q.material.map.userData.hitBounds;
+    const p=cat.root.position.clone().set(((uv.left+uv.right)/2-.5)*q.geometry.parameters.width,((uv.bottom+uv.top)/2-.5)*q.geometry.parameters.height,0).applyMatrix4(q.matrixWorld).project(camera);
     return {x:Math.round((p.x*.5+.5)*innerWidth),y:Math.round((.5-p.y*.5)*innerHeight)};
   })()`);
   await call('Input.dispatchMouseEvent',{type:'mouseMoved',...center,button:'none',buttons:0,clickCount:0});
+  await until(()=>evaluate('__pet.interactive'),'Settled cat did not become interactive at right-click point');
   await call('Input.dispatchMouseEvent',{type:'mousePressed',...center,button:'right',buttons:2,clickCount:1});
   await call('Input.dispatchMouseEvent',{type:'mouseReleased',...center,button:'right',buttons:0,clickCount:1});
   const settingsButton=await until(()=>evaluate(`(() => {
     const m=document.getElementById('cat-signal-menu'), b=m?.querySelector('[data-settings]');
     if(m?.hidden || !b || !b.getClientRects().length)return false;
     const r=b.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};
-  })()`),'Right-click settings unavailable on unpaired cat');
+  })()`),'Right-click settings unavailable on unpaired cat').catch(async error=>{throw Error(error.message+' | '+JSON.stringify(await evaluate(`({state:__pet.brain.state,interactive:__pet.interactive,menu:document.getElementById('cat-signal-menu')?.outerHTML,events:window.__dragQA?.slice(-12)})`)))});
   await mouse('mouseMoved',settingsButton.x,settingsButton.y,false);
   await mouse('mousePressed',settingsButton.x,settingsButton.y,true);
   await mouse('mouseReleased',settingsButton.x,settingsButton.y,false);
