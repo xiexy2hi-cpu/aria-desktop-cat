@@ -51,6 +51,7 @@ test('the renderer receives and animates a remote cuddle even if reading appeara
         getPetSettings() { return Promise.reject(new Error('settings unavailable')); },
       },
     },
+    clicks: { cancel() {} },
     brain: { pick() { picks++; }, remotePet() { animations++; } },
     layout() {},
     sound: { muted: false },
@@ -108,7 +109,7 @@ test('refreshing a pending invite replaces the shown code without requiring a de
 
 test('invitation has one copy control and status immediately below the tabs, with a hidden fallback', () => {
   const settings = readFileSync(join(root, 'renderer', 'settings.html'), 'utf8');
-  assert.match(settings, /id="invitePanel">\s*<button[^>]+id="createInvite">复制邀请码<\/button>\s*<\/div>/);
+  assert.match(settings, /id="invitePanel">\s*<button[^>]+id="createInvite">生成并复制配对码<\/button>\s*<\/div>/);
   assert.match(settings, /id="joinPanel" hidden>\s*<textarea id="inviteIn"[\s\S]+?<button[^>]+id="joinInvite">确认配对<\/button>\s*<\/div>\s*<div[^>]+id="cuddleStatus"/);
   assert.match(settings, /<div id="manualInvite" hidden>\s*<textarea id="inviteOut"[^>]+readonly/);
   assert.doesNotMatch(settings, /id="(copyInvite|inviteCodeCard|inviteCopyStatus)"/);

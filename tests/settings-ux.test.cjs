@@ -87,11 +87,11 @@ test('common settings appear before collapsed advanced sections, with accessible
   }
   assert.match(html, /<details id="signalPanel">/);
   assert.match(html, /<details id="moreSettings" class="card">/);
-  assert.match(html, /id="createInvite">复制邀请码/);
+  assert.match(html, /id="createInvite">生成并复制配对码/);
   assert.ok(html.indexOf('id="relayUrl"') > html.indexOf('id="networkAdvanced"'));
   assert.ok(html.indexOf('id="networkAdvanced"') > more);
   assert.ok(html.indexOf('id="licenseCode"') < more);
-  for (const id of ['syncRow','testCuddle','signalPanel','unlinkCuddle','pairManagement']) assert.ok(html.indexOf('id="'+id+'"') > more);
+  for (const id of ['syncRow','testCuddle','signalPanel','pairManagement']) assert.ok(html.indexOf('id="'+id+'"') > more);
   assert.match(html, /id="chooseInvite"[^>]*>我要邀请<\/button>/);
   assert.match(html, /id="chooseJoin"[^>]*>接受邀请<\/button>/);
   assert.doesNotMatch(html.slice(pair, more), /中继服务地址|Worker 地址/);
@@ -153,16 +153,49 @@ test('compact allowance never invents missing server balance and supports unlimi
   assert.equal(run({paired:false}),'');
 });
 
-test('manual full invitation is hidden unless clipboard failure belongs to the current active invite',()=>{
+test('only reveal an active invitation on explicit request or clipboard failure',()=>{
   const from=html.indexOf('    const inviteText = inviteActive'), to=html.indexOf('    const expiryLabel',from);
   const snippet=html.slice(from,to);
   const invite='Aria贴贴配对\nhttps://test.workers.dev\n123456 789ABC DEFGHJ KMNPQR ST';
   for(const [inviteActive,outcome,expected] of [[true,null,true],[true,{text:invite,status:'copied'},true],
-    [true,{text:invite,status:'failed'},false],[true,{text:'old',status:'failed'},true],[false,{text:invite,status:'failed'},true]]){
+    [true,{text:invite,status:'view'},false],[true,{text:invite,status:'failed'},false],[true,{text:'old',status:'failed'},true],[false,{text:invite,status:'failed'},true]]){
     const nodes={'#inviteOut':{},'#manualInvite':{}};
     vm.runInNewContext(snippet,{relay:{inviteText:invite},inviteActive,invitePending:true,inviteCopyOutcome:outcome,$:id=>nodes[id]});
     assert.equal(nodes['#manualInvite'].hidden,expected);
     assert.equal(nodes['#inviteOut'].value,inviteActive?invite:'');
+  }
+});
+
+test('unlink and cancel require confirmation, support return and preserve pairing on failure', async () => {
+  const start = html.indexOf("  $('#unlinkCuddle').addEventListener");
+  const end = html.indexOf('  async function redeemEnteredCode', start);
+  assert.ok(html.indexOf('id="unlinkCuddle"') < html.indexOf('id="moreSettings"'));
+  for (const pairState of ['pending','paired']) {
+    const state = {relay:{paired:true,pairState}};
+    const nodes = {};
+    let calls = 0;
+    const ctx = {
+      state, pairingBusy:false, pairingError:'', unlinkMode:null, render(){},
+      $:id=>nodes[id]??={focus(){},addEventListener(_,fn){this.click=fn;}},
+      window:{pet:{async unlinkCuddle(){
+        if (++calls === 1) throw Error('offline');
+        return {paired:false,pairState:'unpaired'};
+      }}},
+    };
+    vm.runInNewContext(html.slice(start,end),ctx);
+    nodes['#unlinkCuddle'].click();
+    nodes['#keepPair'].click();
+    await nodes['#confirmUnlink'].click();
+    assert.equal(calls,0);
+    nodes['#unlinkCuddle'].click();
+    await nodes['#confirmUnlink'].click();
+    assert.equal(ctx.pairingError,'offline');
+    assert.equal(state.relay.paired,true);
+    nodes['#unlinkCuddle'].click();
+    await nodes['#confirmUnlink'].click();
+    assert.equal(state.relay.paired,false);
+    assert.equal(ctx.pairOption,'invite');
+    assert.equal(calls,2);
   }
 });
 

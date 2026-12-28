@@ -62,12 +62,12 @@ if (out) mkdirSync(out, {recursive:true});
 const inspect = (direction='') => evaluate(`(() => {
   const {brain,cat,renderer,scene,camera} = __pet;
   const state = {
-    state:brain.state, x:cat.root.position.x, y:cat.root.position.y, roll: cat.quad.rotation.z,
+    state:brain.state, x:cat.root.position.x, y:cat.root.position.y, roll: cat.root.rotation.z,
     sprite:Object.entries(cat.debug.tex).find(([,t])=>t===cat.quad.material.map)?.[0],
     scale:cat.quad.scale.y,
   };
   const sign = ${JSON.stringify(direction === 'right' ? 1 : direction === 'left' ? -1 : 0)};
-  if (sign && state.sprite === 'drag_1' && sign * state.x > 1 && state.y > 1 && sign * state.roll < -.009) {
+  if (sign && state.sprite === 'hang' && sign * state.x > 1 && state.y > 1 && sign * state.roll < -.009) {
     // Read the live WebGL canvas in the same tick as the validated pose.
     renderer.render(scene,camera);
     const stage=renderer.domElement;
@@ -89,11 +89,11 @@ function save(name, state) {
 }
 
 try {
-  await until(() => evaluate('window.__pet?.cat.ready && Boolean(window.__pet?.cat.debug.tex.drag_1)'), 'Drag sprite did not load');
+  await until(() => evaluate('window.__pet?.cat.ready && Boolean(window.__pet?.cat.debug.tex.hang)'), 'Drag sprite did not load');
   const {x,y} = await evaluate(`(() => {
     const {brain,cat,camera} = __pet;
     brain.tonightAwake=true; brain.x=0; brain.y=0; brain.setState('sit', 120);
-    const point=cat.root.position.clone().set(0,.62,0).project(camera);
+    const point=cat.root.position.clone().set(0,1.02,0).project(camera);
     return {x:Math.round((point.x*.5+.5)*innerWidth), y:Math.round((.5-point.y*.5)*innerHeight)};
   })()`);
   await evaluate(`(() => {
@@ -121,7 +121,8 @@ try {
   await until(()=>evaluate('!__pet.interactive'),'Transparent desktop outside the cat intercepted the mouse');
   await mouse('mouseMoved', x, y, false);
   await mouse('mousePressed', x, y, true);
-  await until(async () => { const s=await inspect(); return s.state==='drag' && s.sprite==='drag_1'; }, 'Mouse down did not render lifted pose');
+  await mouse('mouseMoved',x,y-22,true);
+  await until(async () => { const s=await inspect(); return s.state==='drag' && s.sprite==='hang'; }, 'Mouse down did not render lifted pose');
   const dims=await evaluate('({width:innerWidth,height:innerHeight})');
   const swing=Math.min(150,Math.round(dims.width*.21)), up=Math.min(170,Math.round(dims.height*.24));
   const yHeld=Math.max(30,y-up);
@@ -129,13 +130,13 @@ try {
     const sign=direction==='right'?1:-1;
     let found=null;
     const states=[];
-    for(let i=1;i<=12;i++){
-      const at=Math.round(from+(to-from)*i/12);
+    for(let i=1;i<=24;i++){
+      const at=Math.round(from+(to-from)*Math.min(i/18,1));
       await mouse('mouseMoved',at,yHeld,true);
       // Lean is a transient response to velocity; observe the moving sprite frame, not a stationary pose seconds later.
       await evaluate('new Promise(requestAnimationFrame)');
       const s=await inspect(out?direction:'');states.push({x:s.x,y:s.y,roll:s.roll,state:s.state,sprite:s.sprite});
-      if(s.state==='drag'&&s.sprite==='drag_1'&&sign*s.x>1&&s.y>1&&sign*s.roll<-.009&&!found)found=s;
+      if(s.state==='drag'&&s.sprite==='hang'&&sign*s.x>1&&s.y>1&&sign*s.roll<-.009&&!found)found=s;
     }
     const events=found?[]:await evaluate('window.__dragQA');
     assert.ok(found,direction+' drag did not follow and lean: '+JSON.stringify({states,events}));
@@ -145,10 +146,10 @@ try {
   const left=await sample('left',x+swing,x-swing);
   save('Aria-drag-right.png',right);save('Aria-drag-left.png',left);
   await mouse('mouseReleased', x-swing, yHeld, false);
-  const fall=await until(async () => { const s=await inspect(); return s.state==='fall' && s.sprite==='pounce_2' && s; }, 'Mouse release did not render falling frame');
+  const fall=await until(async () => { const s=await inspect(); return s.state==='fall' && s.sprite==='fall' && s; }, 'Mouse release did not render falling frame');
   const landed=await until(async () => { const s=await inspect(); return s.state==='sit' && s.y===0 && s; },'Cat did not return to desktop');
-  assert.equal(landed.roll,0); assert.equal(landed.scale,1);
-  for(let i=0;i<5;i++){ await wait(35); const s=await inspect(); assert.equal(s.y,0); assert.equal(s.scale,1); }
+  assert.equal(landed.roll,0); assert.ok(Math.abs(landed.scale-1)<.02);
+  for(let i=0;i<5;i++){ await wait(35); const s=await inspect(); assert.equal(s.y,0); assert.ok(Math.abs(s.scale-1)<.02); }
   const ghost = () => evaluate("document.querySelector('#desktop-nest-preview').hidden");
   const savedNest = () => evaluate('window.pet.getPetSettings().then(settings=>settings.nest)');
   const initiallySaved = await savedNest();

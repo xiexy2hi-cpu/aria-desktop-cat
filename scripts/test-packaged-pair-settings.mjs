@@ -32,14 +32,22 @@ try {
       q('chooseJoin').click();
       const join=visible('joinPanel')&&!visible('invitePanel')&&document.activeElement===q('inviteIn');
       q('chooseInvite').click();
-      const invite=visible('invitePanel')&&!visible('joinPanel');
+      const invite=visible('invitePanel')&&!visible('joinPanel')&&q('createInvite').textContent==='生成并复制配对码';
+      state.relay={paired:true,pairState:'pending',inviteText:'test-only',inviteExpiresAt:Date.now()+60000};
+      render();q('showInvite').click();
+      if(!visible('manualInvite')||q('unlinkCuddle').textContent!=='取消邀请')return false;
+      q('showInvite').click();
+      if(visible('manualInvite'))return false;
       // Fixture only: the relay transition is separately exercised against actual Worker handlers.
       state={...state,relay:{paired:true,pairState:'paired',status:'connected',peerOnline:true,
         entitlementKnown:true,trialUsed:2,trialLimit:10,trialRemaining:8,unlocked:false}};
       render();
-      const paired=visible('pairRoster')&&!visible('pairActions')&&!q('testCuddle').disabled
+      q('unlinkCuddle').click();
+      const prompt=visible('confirmUnlink')&&q('confirmUnlink').textContent==='确认解除配对';
+      q('keepPair').click();
+      const paired=prompt&&!visible('confirmUnlink')&&visible('pairRoster')&&!visible('pairActions')&&!q('testCuddle').disabled
         && q('pairAllowance').textContent.includes('还可贴贴 8 次')
-        && !visible('relayUrl') && visible('redeemCode') && !visible('testCuddle') && !visible('unlinkCuddle') && !visible('syncCuddles');
+        && !visible('relayUrl') && visible('redeemCode') && !visible('testCuddle') && visible('unlinkCuddle') && !visible('syncCuddles');
       q('moreSettings').open=true; q('pairManagement').open=true;
       const unlock=visible('licenseCode')&&!visible('relayUrl')&&visible('testCuddle');
       state.relay={...state.relay,peerOnline:false}; render();

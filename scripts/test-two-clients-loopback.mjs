@@ -556,6 +556,7 @@ try {
   // replace a still-valid invite; repeated copying never reissues it.
   await a.eval("document.getElementById('moreSettings').open=true;document.getElementById('pairManagement').open=true");
   await click(a,'unlinkCuddle');
+  await click(a,'confirmUnlink');
   // clearCuddleCredential publishes an unpaired notification before its
   // IPC invocation resolves. Wait for the renderer's own busy/finally
   // transition as a real user would; a disabled DOM .click() is a no-op.

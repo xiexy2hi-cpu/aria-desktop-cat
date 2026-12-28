@@ -43,6 +43,7 @@ const DURATION = {
 };
 
 const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
 // ---------------------------------------------------------------- 蝴蝶
 class Butterfly {
@@ -106,6 +107,7 @@ export class PetBrain {
     this.x = 0;
     this.dir = 1;
     this.vy = 0;
+    this.vx = 0;
     this.y = 0;
     this.bounds = 8;
     this.tonightAwake = false;
@@ -113,8 +115,19 @@ export class PetBrain {
     this.remoteWakeRemaining = 0;
     this.profile = SCHEDULE[2];
     this.pointerX = null;
+    this.touchGap = Infinity;
+    this.strokes = 0;
+    this.earTime = 0;
+    this.tailTime = 0;
+    this.nextEar = rand(3, 9);
+    this.nextTail = rand(4, 11);
     this.dragging = false;
     this.nestHomeX = null;
+    this.dragTargetX = 0;
+    this.dragTargetY = 0;
+    this.dragAngle = 0;
+    this.dragAngularVelocity = 0;
+    this.dragStretch = 0;
     this.fx = new THREE.Group();
     this.butterfly = new Butterfly();
     this.fx.add(this.butterfly.group);
@@ -166,7 +179,33 @@ export class PetBrain {
         break;
       }
     }
-    this.setState(pick);
+    if (pick === 'sleep') this.setState('doze', 1.4);
+    else this.setState(pick);
+  }
+
+  finishAction(now) {
+    switch (this.state) {
+      case 'doze': return this.setState('sleep');
+      case 'sleep':
+      case 'nap': return this.setState('wake', 1.65);
+      case 'wake': return this.setState('stretch');
+      case 'eat': return this.setState('groom', rand(3, 5));
+      case 'pounce':
+        if (!this.pouncePlan?.success) return this.setState('watch', 1.3);
+        return this.setState('groom', 2.2);
+      case 'watch': return this.setState('groom', 2);
+      case 'land': return this.setState('rise', 0.15);
+      case 'belly': return this.setState('rise', 0.24);
+      case 'groom':
+      case 'stretch':
+      case 'rise':
+      case 'chin':
+      case 'pet':
+      case 'cuddle':
+      case 'tail':
+      case 'annoyed': return this.setState('sit');
+      default: this.pick(now);
+    }
   }
 
   setNestHome(x) {
@@ -222,6 +261,32 @@ export class PetBrain {
   }
 
   // ---------------- 心情
+  touch(zone, held = 0) {
+    if (this.state === 'sleep' || this.state === 'nap' || this.silent) {
+      this.earTime = 0.42;
+      return;
+    }
+    const rapid = this.touchGap < 0.32;
+    this.rapidCount = rapid ? this.rapidCount + 1 : 1;
+    this.strokes = this.touchGap < 2.5 ? this.strokes + 1 : 1;
+    this.touchGap = 0;
+    if (this.rapidCount >= 3) {
+      this.strokes = 0;
+      this.setState('annoyed', 1.25);
+    } else if (zone === 'tail') {
+      this.tailTime = 0.8;
+      this.strokes = 0;
+      this.setState('tail', 1.1);
+    } else if (this.strokes >= 4) {
+      this.strokes = 0;
+      this.setState('belly', 3.5);
+      this.onSound?.('purr');
+    } else if (zone === 'chin' || held > 0.65) {
+      this.setState('chin', 2.2);
+      this.onSound?.('purr');
+    } else this.pet();
+  }
+
   pet() {
     this.setState('pet', 3.2);
     this.spawnHearts(5);
@@ -280,28 +345,52 @@ export class PetBrain {
 
   // ---------------- 每帧
   update(dt, now, time) {
+    this.touchGap += dt;
+    this.earTime = Math.max(0, this.earTime - dt);
+    this.tailTime = Math.max(0, this.tailTime - dt);
+    if ((this.nextEar -= dt) <= 0) {
+      this.earTime = 0.42;
+      this.nextEar = rand(5, 14);
+    }
+    if ((this.nextTail -= dt) <= 0) {
+      this.tailTime = 0.8;
+      this.nextTail = rand(5, 12);
+    }
     const mins = now.getHours() * 60 + now.getMinutes();
     const prof = currentProfile(mins, this.tonightAwake);
     const remoteWakeActive = this.remoteWakeRemaining > 0;
     if (prof.id !== this.profile.id) {
       this.profile = prof;
-      if (prof.silent && !remoteWakeActive) this.setState('sleep', 1e6);
+      if (prof.silent && !remoteWakeActive && !['drag', 'fall', 'land'].includes(this.state)) this.setState('sleep', 1e6);
     }
     this.silent = !!prof.silent;
     // 打烊结束后要自己醒过来（sleep 的 1e6 时长不会自然到点）
-    if (!this.silent && this.state === 'sleep' && this.duration > 1000) this.pick(now);
+    if (!this.silent && this.state === 'sleep' && this.duration > 1000) this.setState('wake', 1.65);
 
     if (this.dragging) {
       this.stepDrag(dt, time);
     } else {
       if (this.nestHomeX !== null) this.x = this.nestHomeX;
       this.stateT += dt;
-      if (this.stateT >= this.duration && this.state !== 'sleep' && this.state !== 'fall') {
-        this.pick(now);
-      }
-      if (this.silent && this.state !== 'sleep' && !remoteWakeActive) this.setState('sleep', 1e6);
+      if (this.stateT >= this.duration && this.state !== 'fall' && !this.silent) this.finishAction(now);
+      if (this.silent && this.state === 'land' && this.stateT >= this.duration) this.setState('sleep', 1e6);
+      if (this.silent && !['sleep', 'fall', 'land'].includes(this.state) && !remoteWakeActive) this.setState('sleep', 1e6);
       this.step(dt, time);
     }
+
+    // 角度和形变在松手后继续衰减，避免姿态突然归零。
+    const moving = this.dragging || this.state === 'fall';
+    const angleTarget = moving ? clamp(-this.vx * 0.055 - (this.dragging ? (this.dragTargetX - this.x) * 0.18 : 0), -0.55, 0.55) : 0;
+    const stretchTarget = moving ? clamp(this.vy * 0.025, -0.075, 0.095) : 0;
+    const steps = Math.max(1, Math.ceil(dt * 120));
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      this.dragAngularVelocity += (90 * (angleTarget - this.dragAngle) - 14 * this.dragAngularVelocity) * h;
+      this.dragAngle += this.dragAngularVelocity * h;
+      this.dragStretch += (stretchTarget - this.dragStretch) * (1 - Math.exp(-12 * h));
+    }
+    this.pose.dragTilt = this.dragAngle * clamp(this.y / 0.45, 0, 1);
+    this.pose.squashY *= 1 + this.dragStretch;
 
     this.fxUpdate(dt, time);
     if (this.remoteWakeRemaining > 0) this.remoteWakeRemaining = Math.max(0, this.remoteWakeRemaining - dt);
@@ -310,43 +399,69 @@ export class PetBrain {
   // ---------------- 拖拽 / 下落
   beginDrag() {
     this.dragging = true;
-    this.state = 'drag';
-    this.dragLastX = this.x;
-    this.dragRoll = 0;
-    this.dragTime = 0;
+    this.dragTargetX = this.x;
+    this.dragTargetY = this.y;
+    this.vx = 0;
+    this.vy = 0;
+    this.setState('drag');
   }
 
-  stepDrag(dt) {
+  setDragTarget(x, y) {
+    this.dragTargetX = clamp(x, -this.bounds, this.bounds);
+    this.dragTargetY = Math.max(0, y);
+  }
+
+  stepDrag(dt, time) {
+    // 弹簧和阻尼让猫身跟随抓取点，并保留速度用于松手后的运动。
+    const steps = Math.max(1, Math.ceil(dt * 120));
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      this.vx = clamp(this.vx + (150 * (this.dragTargetX - this.x) - 21 * this.vx) * h, -14, 14);
+      this.vy = clamp(this.vy + (150 * (this.dragTargetY - this.y) - 21 * this.vy) * h, -14, 14);
+      this.x = clamp(this.x + this.vx * h, -this.bounds, this.bounds);
+      this.y = Math.max(0, this.y + this.vy * h);
+      if ((this.x <= -this.bounds && this.vx < 0) || (this.x >= this.bounds && this.vx > 0)) this.vx = 0;
+      if (this.y <= 0 && this.vy < 0) this.vy = 0;
+    }
     Object.assign(this.pose, DEFAULT_POSE);
     this.pose.x = this.x;
     this.pose.y = this.y;
-    this.pose.yaw = 0; // Keep the last facing while lifted.
-    const vx = (this.x - this.dragLastX) / Math.max(dt, 1 / 120);
-    this.dragLastX = this.x;
-    this.dragTime += dt;
-    // Feet trail the grab point; ease the lean through reversals.
-    const targetRoll = Math.max(-0.34, Math.min(0.34, -vx * 0.030));
-    this.dragRoll += (targetRoll - this.dragRoll) * (1 - Math.exp(-dt * 19));
-    this.pose.bodyRoll = this.dragRoll + Math.sin(this.dragTime * 8) * 0.025;
+    this.pose.bodyPitch = 0.1;
+    this.pose.bodyRoll = Math.sin(time * 14) * 0.09;
+    this.pose.legFL = -0.55 + Math.sin(time * 9) * 0.15;
+    this.pose.legFR = -0.7 + Math.sin(time * 9 + 1) * 0.15;
+    this.pose.legHL = 0.5;
+    this.pose.kneeHL = -0.5;
+    this.pose.legHR = 0.4;
+    this.pose.kneeHR = -0.4;
+    this.pose.eyeOpen = 0.55;
+    this.pose.tailCurl = 0.55;
+    this.pose.tailLift = 0.35;
   }
 
   drop() {
     this.dragging = false;
-    this.state = 'fall';
-    this.stateT = 0;
-    this.vy = 0;
+    this.vx = this.nestHomeX !== null ? 0 : clamp(this.vx, -4, 4);
+    this.vy = clamp(this.vy, -4, 4);
+    this.setState('fall', 10);
   }
 
   stepFall(dt, time) {
+    this.x = clamp(this.x + this.vx * dt, -this.bounds, this.bounds);
+    this.vx *= Math.exp(-0.8 * dt);
+    if (Math.abs(this.x) >= this.bounds) this.vx = 0;
     this.vy -= 13 * dt;
     this.y += this.vy * dt;
     if (this.y <= 0) {
       this.y = 0;
+      this.impact = clamp(-this.vy / 8, 0, 1);
+      if (this.vy < -1.5 && !this.silent) this.onSound?.('thud');
+      this.vx = 0;
+      this.vy = 0;
+      if (this.impact > 0.12) this.setState('land', 0.16 + this.impact * 0.12);
+      else this.setState('sit');
+      this.pose.x = this.x;
       this.pose.y = 0;
-      this.onSound?.('thud');
-      this.state = 'sit';
-      this.stateT = 0;
-      this.duration = rand(4, 7);
       return;
     }
     Object.assign(this.pose, DEFAULT_POSE);
@@ -372,6 +487,19 @@ export class PetBrain {
     switch (this.state) {
       case 'sit':
         this.poseSit(P, time, gaze);
+        P.squashY = 1 + Math.sin(time * 1.8) * 0.009;
+        break;
+      case 'rise':
+        P.squashY = 0.94 + 0.13 * this.stateT / this.duration;
+        break;
+      case 'chin':
+      case 'belly':
+      case 'wake':
+        P.squashY = 1 + 0.026 * Math.sin(this.stateT * 4);
+        break;
+      case 'annoyed':
+        P.squashY = 1 - 0.09 * Math.exp(-this.stateT * 6);
+        P.x -= this.dir * 0.14 * Math.sin(Math.PI * this.stateT / this.duration);
         break;
       case 'walk':
         this.poseWalk(P, dt, time, 1, gaze);
@@ -404,6 +532,11 @@ export class PetBrain {
       case 'fall':
         this.stepFall(dt, time);
         break;
+      case 'land': {
+        const u = this.stateT / this.duration;
+        P.squashY = 1 - this.impact * 0.11 * Math.sin(2 * Math.PI * u) * (1 - u) + 0.09 * u * u;
+        break;
+      }
       default:
         this.poseSit(P, time, gaze);
     }

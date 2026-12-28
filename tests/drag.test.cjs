@@ -14,9 +14,12 @@ function setup({ edgeDrop = () => null, nestPreview = { move() {}, hide() {} }, 
   const c = vm.createContext({DEFAULT_POSE: {}, console});
   vm.runInContext(behavior.replace(/^import .*;$/gm, '').replaceAll('export ', '') + '\nthis.Brain = PetBrain', c);
   const brain = Object.assign(Object.create(c.Brain.prototype), {
+    dragging:false,dragAngle:0,dragAngularVelocity:0,dragStretch:0,earTime:0,tailTime:0,touchGap:Infinity,
+    state:'sit',nestHomeX:null,profile:{id:'nap'},endPounce(){},hideFood(){},fxUpdate(){},
     pose: {}, x: 0, y: 0, bounds: 8, pet: () => pet++, onSound: s => sounds.push(s),
   });
   Object.assign(c, {
+    opacity:1,hitZone:()=> 'head', scaleSetting:1, clearTimeout,setTimeout,details(){},
     brain, nestDrop, nestAt, nestAnchor, nestOccupied, nestPad:{ getBoundingClientRect:()=>({left:15,right:130,top:300,bottom:330}) }, nestPreview, ppu:66, innerWidth:1600,innerHeight:900,
     window: {innerWidth:1600, innerHeight:900, addEventListener:(k,f)=>events.set(k,f), pet:{saveNest:(anchor,occupied)=>saved.push(occupied===undefined?anchor:{anchor,occupied})}},
     assignNest: (anchor,initial,occupied) => {assigned.push(anchor);c.nestOccupied=occupied??true;}, catHit: () => true, phoneHit: () => false,
@@ -26,54 +29,60 @@ function setup({ edgeDrop = () => null, nestPreview = { move() {}, hide() {} }, 
     desktopPairControls: {dismiss(){},dismissMenu(){},pointerMoved(){},containsTarget:()=>false,menuAt:()=>false},
     setInteractive() {}, sendLocalCuddle: () => sent++,
     pose: brain.pose, ready: true, blinkEnabled: false, blinking: 0, lastFlip: false, QUAD_Y: 0,
-    WORLD: 1.62, setFrame: f => frame = f, root: {position: vec()},
+    WORLD: 1.62, setFrame: f => frame = f, root: {position: vec(), rotation:{},scale:{setScalar(){}}},
     quad: {scale: vec(), position: {}, rotation: {}},
     shadow: {position: vec(), scale: vec(), material: {}},
   });
+  for(const file of ['clicks','strokes']) vm.runInContext(load('renderer/'+file+'.js').replaceAll('export ',''), c);
   vm.runInContext(app.slice(app.indexOf('let grab = null;'), app.indexOf('let lastCuddleSentAt')) +
-    app.slice(app.indexOf('function moveGrab'), app.indexOf('// ---------------- 与主进程通信', app.indexOf('function moveGrab'))), c);
+    app.slice(app.indexOf('const clicks ='), app.indexOf('// ---------------- 与主进程通信', app.indexOf('function moveGrab'))), c);
   vm.runInContext(frames.slice(frames.indexOf('  function chooseFrame'), frames.indexOf('  return {\n    root,\n    shadow')), c);
-  const fire = (kind, x, y, id = 1, buttons) => events.get(kind)({pointerId:id, button:0, buttons, clientX:x, clientY:y, target:{setPointerCapture(){}}});
+  const fire = (kind, x, y, id = 1, buttons) => events.get(kind)({pointerId:id, timeStamp:performance.now(), isTrusted:true, button:0, buttons, clientX:x, clientY:y, target:{setPointerCapture(){}}});
   return {fire, brain, c, sounds, assigned, saved, render: () => { c.applyPose(1/60, 1); return frame; }, counts: () => ({sent,pet})};
 }
 test('packaged renderer path lifts, follows both directions, and falls without rebound', () => {
   const {fire, brain, c, render, sounds, counts} = setup();
   fire('pointerdown', 0, 365);
-  assert.equal(render(), 'drag_1');
+  assert.equal(render(), 'sit_1');
   fire('pointermove', 90, 245);
-  brain.stepDrag(1/60);
-  assert.ok(Math.abs(brain.y - 120/66) < 1e-8); // The mouse does not snap to the cat's feet.
-  assert.equal(render(), 'drag_1');
-  assert.ok(c.quad.rotation.z < -0.04);
+  const tick = () => brain.update(1/60,new Date(2026,1,1,12),1);
+  tick();
+  assert.ok(Math.abs(brain.dragTargetY - 120/66) < 1e-8); // The mouse does not snap to the cat's feet.
+  assert.equal(render(), 'hang');
+  for(let i=0;i<10;i++)tick();render();
+  assert.ok(c.root.rotation.z < -0.04);
   fire('pointermove', -90, 245);
-  for (let i=0; i<2; i++) brain.stepDrag(1/60);
+  for (let i=0; i<15; i++) tick();
   assert.ok(brain.x < 0);
-  assert.equal(render(), 'drag_1');
-  assert.ok(c.quad.rotation.z > 0.02);
+  assert.equal(render(), 'hang');
+  assert.ok(c.root.rotation.z > 0.02);
   fire('pointerup', -90, 245);
-  assert.equal(render(), 'pounce_2');
-  assert.equal(c.quad.rotation.z, 0);
+  tick();assert.equal(render(), 'fall');
   for (let i=0; i<120 && brain.state==='fall'; i++) brain.stepFall(1/60);
   assert.equal(brain.y, 0);
   assert.equal(brain.pose.y, 0);
+  assert.equal(render(), 'land');
+  for(let i=0;i<35;i++)tick();
   assert.equal(render(), 'sit_1');
   assert.equal(brain.squashT, undefined);
   assert.deepEqual(sounds, ['thud']);
   assert.deepEqual(counts(), {sent:0, pet:0});
 });
-test('returning to the starting point and cancellation do not send a touch; a regular click still does', () => {
+test('returning to the starting point and cancellation do not send a touch; a regular click still does', async () => {
   const {fire, brain, counts} = setup();
   fire('pointerdown', 0, 365);
   fire('pointermove', 60, 365);
   fire('pointermove', 0, 365);
   fire('pointerup', 0, 365);
   assert.equal(brain.state, 'fall');
+  brain.stepFall(1/60);
   assert.deepEqual(counts(), {sent:0,pet:0});
   fire('pointerdown', 0, 365);
   fire('pointercancel', 0, 365);
   assert.equal(brain.dragging, false);
   fire('pointerdown', 0, 365);
   fire('pointerup', 2, 366);
+  await new Promise(r=>setTimeout(r,550));
   assert.deepEqual(counts(), {sent:1,pet:1});
 });
 
@@ -138,9 +147,9 @@ test('temporary pointer capture loss does not drop Aria while the left button is
   const {fire,brain,counts}=setup();
   fire('pointerdown',0,365,1,1);
   fire('lostpointercapture',15,245,1,1);
-  assert.equal(brain.state,'drag');
   fire('pointermove',90,245,1,1);
-  brain.stepDrag(1/60);
+  assert.equal(brain.state,'drag');
+  for(let i=0;i<18;i++)brain.stepDrag(1/60);
   assert.ok(brain.x>1);
   fire('pointerup',90,245,1,0);
   assert.equal(brain.state,'fall');

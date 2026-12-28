@@ -170,13 +170,14 @@
         <button type="button" id="chooseJoin" aria-pressed="false">接受邀请</button>
       </div>
       <div id="invitePanel">
-        <button type="button" class="btn accent" id="createInvite">复制邀请码</button>
+        <button type="button" class="btn accent" id="createInvite">生成并复制配对码</button>
       </div>
       <div id="joinPanel" hidden>
         <textarea id="inviteIn" rows="2" aria-label="邀请码" placeholder="输入或粘贴邀请码"></textarea>
         <button type="button" class="btn accent" id="joinInvite">确认配对</button>
       </div>
       <div class="relay-status" id="cuddleStatus" aria-live="polite"></div>
+      <button type="button" class="btn" id="showInvite" hidden>查看配对码</button>
       <div id="manualInvite" hidden>
         <textarea id="inviteOut" rows="3" readonly aria-label="完整邀请，请完整复制"></textarea>
       </div>
@@ -186,6 +187,14 @@
           <li><span>TA 那边</span><span id="pairPeerStatus"></span></li>
         </ul>
       </section>
+      <div id="unlinkActions" hidden>
+        <button type="button" class="btn quiet" id="unlinkCuddle">解除配对</button>
+        <div id="unlinkPrompt" hidden>
+          <p id="unlinkHint" role="status"></p>
+          <button type="button" class="btn" id="keepPair">返回</button>
+          <button type="button" class="btn accent" id="confirmUnlink">确认解除</button>
+        </div>
+      </div>
       <div id="pairAllowance" aria-live="polite"></div>
       <div id="publicFreeCode">
         <label class="label" for="licenseCode">免费试用码</label>
@@ -242,7 +251,6 @@
           <div class="hint" id="signalStatus" role="status"></div>
         </details>
       </div>
-      <div id="unlinkActions"><button class="btn quiet" id="unlinkCuddle">解除配对</button></div>
     </details>
     <details id="networkAdvanced">
       <summary>连接诊断</summary>
@@ -301,6 +309,7 @@
   let pairOption = 'invite';
   let pairingBusy = false;
   let pairingError = '';
+  let unlinkMode = null;
   let inviteCopyOutcome = null;
   let redeemBusy = false;
   let testSending = false;
@@ -342,12 +351,17 @@
     $('#invitePanel').hidden = fullyPaired || pairOption !== 'invite';
     $('#joinPanel').hidden = relay.paired || pairOption !== 'join';
     $('#chooseJoin').disabled = invitePending || pairingBusy;
-    $('#chooseJoin').title = invitePending ? '可在更多设置中取消当前邀请' : '';
+    $('#chooseJoin').title = invitePending ? '请先取消当前邀请' : '';
     $('#chooseInvite').disabled = pairingBusy;
-    $('#pairManagement').hidden = !relay.paired;
+    $('#pairManagement').hidden = !fullyPaired;
     if (!relay.paired) $('#pairManagement').open = false;
     $('#pairExtra').hidden = !fullyPaired;
     $('#unlinkActions').hidden = !relay.paired;
+    if (!relay.paired || unlinkMode !== relay.pairState) unlinkMode = null;
+    $('#unlinkPrompt').hidden = !unlinkMode;
+    $('#unlinkCuddle').hidden = !!unlinkMode;
+    $('#unlinkHint').textContent = invitePending ? '取消后，当前配对码将失效。' : '解除后，双方将停止贴贴。重新配对需要新配对码。';
+    $('#confirmUnlink').textContent = invitePending ? '确认取消邀请' : '确认解除配对';
     $('#chooseInvite').classList.toggle('on', pairOption === 'invite');
     $('#chooseInvite').setAttribute('aria-pressed', String(pairOption === 'invite'));
     $('#chooseJoin').classList.toggle('on', pairOption === 'join');
@@ -372,19 +386,22 @@
     if (relay.relayUrl && document.activeElement !== $('#relayUrl')) $('#relayUrl').value = relay.relayUrl;
     $('#relayErrorDetail').textContent = relay.status === 'error' ? (relay.error || '连接失败') : '';
     $('#relayErrorDetail').hidden = !$('#relayErrorDetail').textContent;
+    $('#createInvite').textContent = inviteActive ? '再次复制配对码' : '生成并复制配对码';
+    $('#showInvite').hidden = !invitePending || !inviteActive;
     const inviteText = inviteActive ? relay.inviteText : '';
     if (inviteCopyOutcome?.text !== inviteText) inviteCopyOutcome = null;
     $('#inviteOut').value = inviteText;
-    // The complete invite is exposed only if clipboard copying failed.
-    $('#manualInvite').hidden = !invitePending || !inviteActive || inviteCopyOutcome?.status !== 'failed';
+    // Only reveal the current invitation on request or after clipboard failure.
+    $('#manualInvite').hidden = !invitePending || !inviteActive || !['failed','view'].includes(inviteCopyOutcome?.status);
     const expiryLabel = inviteExpiry > 0 ? new Date(inviteExpiry).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    $('#showInvite').textContent = $('#manualInvite').hidden ? '查看配对码' : '隐藏配对码';
     let relayMessage = '';
     if (pairingError) {
       relayMessage = pairingError;
     } else if (invitePending) {
       relayMessage = inviteActive
         ? `${inviteCopyOutcome?.status === 'copied' ? '已复制，' : inviteCopyOutcome?.status === 'failed' ? '复制失败，请手动复制。' : ''}等待 TA · ${expiryLabel} 前有效`
-        : '邀请已过期，点击复制更新。';
+        : '配对码已过期，请重新生成。';
       if (relay.status === 'error') relayMessage += ' · 连接失败，请检查网络。';
     } else if (fullyPaired) {
       relayMessage = '已配对';
@@ -514,12 +531,18 @@
   });
   refreshFeedbackForm();
 
+  $('#showInvite').addEventListener('click', () => {
+    const text = state.relay?.inviteText;
+    if (!text) return;
+    inviteCopyOutcome = { text, status: $('#manualInvite').hidden ? 'view' : 'hidden' };
+    render();
+  });
   $('#createInvite').addEventListener('click', async () => {
     if (pairingBusy || state.relay?.pairState === 'paired') return;
     pairingBusy = true;
     pairingError = '';
     render();
-    $('#cuddleStatus').textContent = '正在复制…';
+    $('#cuddleStatus').textContent = '正在准备配对码…';
     try {
       // A valid pending invite is never invalidated by copying again.
       const relay = state.relay;
@@ -571,12 +594,24 @@
       render();
     }
   });
-  $('#unlinkCuddle').addEventListener('click', async () => {
+  $('#unlinkCuddle').addEventListener('click', () => {
+    if (pairingBusy || !state.relay?.paired) return;
+    unlinkMode = state.relay.pairState;
+    render();
+    $('#keepPair').focus();
+  });
+  $('#keepPair').addEventListener('click', () => {
+    unlinkMode = null;
+    render();
+  });
+  $('#confirmUnlink').addEventListener('click', async () => {
+    if (!unlinkMode || unlinkMode !== state.relay?.pairState) return;
+    unlinkMode = null;
     if (pairingBusy || !state.relay?.paired) return;
     pairingBusy = true;
     pairingError = '';
     render();
-    $('#cuddleStatus').textContent = '正在解除配对…';
+    $('#cuddleStatus').textContent = state.relay.pairState === 'paired' ? '正在解除配对…' : '正在取消邀请…';
     try {
       state.relay = await window.pet.unlinkCuddle();
       inviteCopyOutcome = null;

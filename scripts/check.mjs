@@ -2,7 +2,7 @@
 // 用法：node scripts/check.mjs
 const PORT = process.env.CDP_PORT || 9222;
 const list = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
-const page = list.find((t) => t.type === 'page');
+const page = list.find(t => t.url.endsWith('/renderer/index.html'));
 if (!page) throw new Error('no page target');
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 let id = 0;
@@ -99,8 +99,8 @@ check('扑蝶进入扑击状态', p.state === 'pounce', pounce);
 check('扑蝶时蝴蝶可见', p.bf === true, pounce);
 
 // 6) 拖拽后松手下落回地面
-await ev('(() => { const b = window.__pet.brain; b.dragging = true; b.dragYaw = 0.15; b.y = 2.4; b.x = 1.2; return 1; })()');
-await wait(200);
+await ev('(() => { const b = window.__pet.brain; b.beginDrag(); b.setDragTarget(1.2, 2.4); return 1; })()');
+await wait(650);
 const air = await ev('window.__pet.brain.y');
 check('拖拽抬高', air > 2, `y=${air}`);
 await ev('window.__pet.brain.drop()');
@@ -121,6 +121,70 @@ check('切换大小后重新布局', true, scaled);
 
 // 8) 跑一段时间看有没有异常
 await ev('window.__setHour(10, 0)');
+const clicks = await ev(`(async () => {
+  const { brain, cat, camera, renderer } = window.__pet;
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const calls = [];
+  const original = brain.spawnHearts;
+  brain.spawnHearts = n => calls.push([brain.state, n]);
+  function tap() {
+    const pos = cat.root.position.clone();
+    pos.y += 1;
+    pos.project(camera);
+    const xy = { bubbles:true, pointerId:1, clientX:(1+pos.x)*innerWidth/2, clientY:(1-pos.y)*innerHeight/2 };
+    for (const type of ['pointerdown','pointerup']) renderer.domElement.dispatchEvent(new PointerEvent(type, xy));
+  }
+  try {
+    brain.setState('sit', 5);
+    await pause(100);
+    tap();
+    await pause(150);
+    tap();
+    renderer.domElement.dispatchEvent(new MouseEvent('dblclick', { bubbles:true }));
+    await pause(650);
+    const double = calls.splice(0);
+    tap();
+    await pause(650);
+    return { double, single:calls };
+  } finally { brain.spawnHearts = original; }
+})()`);
+check('双击仅一次贴贴', JSON.stringify(clicks.double) === '[["cuddle",4]]', JSON.stringify(clicks.double));
+check('随后单击只摸头一次', JSON.stringify(clicks.single) === '[["pet",5]]', JSON.stringify(clicks.single));
+const gestureResult = await ev(`(async () => {
+  const { brain:b,cat:c,camera:k,renderer:r } = __pet;
+  const pause = ms => new Promise(resolve => setTimeout(resolve,ms));
+  b.setState('sit',5);
+  await pause(120);
+  function xy(x,y) {
+    const p = c.root.position.clone();
+    p.x += x; p.y += y; p.project(k);
+    return {clientX:(1+p.x)*innerWidth/2,clientY:(1-p.y)*innerHeight/2};
+  }
+  const face = xy(0,1), corner = xy(-.55,1.25);
+  const opaque = p => !!c.hitUV(p.clientX,p.clientY,k);
+  const result = { face:opaque(face), corner:opaque(corner) };
+  function event(type,dx=0,dy=0) {
+    r.domElement.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:7,buttons:type === "pointerup" ? 0 : 1,clientX:face.clientX+dx,clientY:face.clientY+dy}));
+  }
+  event('pointerdown');
+  result.ear = b.earTime;
+  event('pointermove',10);
+  event('pointermove',0);
+  result.stroke = b.state;
+  event('pointerup');
+  await pause(600);
+  result.after = b.state;
+  event('pointerdown');
+  event('pointermove',0,-45);
+  await pause(180);
+  result.drag = b.dragging && b.y > 0;
+  event('pointerup',0,-45);
+  return result;
+})()`);
+const g = gestureResult;
+check('脸部命中、透明角落穿透', g.face && !g.corner, JSON.stringify(g));
+check('按下立刻动耳，轻抚不误拖', g.ear > 0 && g.stroke === 'pet' && g.after === 'pet');
+check('向上拖拽仍可提起', g.drag);
 await wait(3000);
 check('运行期间无异常', errors.length === 0, errors.join(' | ').slice(0, 300));
 

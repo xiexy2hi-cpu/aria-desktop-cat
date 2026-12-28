@@ -3,6 +3,8 @@ import { makeDesktopPairControls } from './desktop-pair.mjs';
 import { placeDesktopPhone } from './phone-layout.mjs';
 import * as THREE from 'three';
 import { createFramesCat } from './catFrames.js';
+import { createClicks } from './clicks.js';
+import { gesture } from './strokes.js';
 import { PetBrain } from './behavior.js';
 import { Sound } from './audio.js';
 import { nestDrop, nestWorld } from './nest.mjs';
@@ -44,7 +46,7 @@ cat.bindBrain?.(brain);
 petLayer.add(brain.fx);
 
 const sound = new Sound();
-brain.onSound = (k) => sound.play(k);
+brain.onSound = (k) => { if (!brain.silent) sound.play(k); };
 
 // ---------------- 布局 ----------------
 const PPU_BASE = 66;
@@ -114,24 +116,16 @@ function screenToWorld(px, py) {
   return { x: v.x, y: v.y - petLayer.position.y };
 }
 
-const hitRay = new THREE.Raycaster();
-const hitNdc = new THREE.Vector2();
-function catHit(px, py) {
-  if (!cat.ready || !cat.root.visible || !cat.quad.material.map) return false;
-  if (!Number.isFinite(px) || !Number.isFinite(py) || px < 0 || py < 0 ||
-      px >= innerWidth || py >= innerHeight) return false;
-  // Hit the current transformed sprite, not yesterday's fixed standing-cat box.
-  // Transparent image margins remain click-through, including lying cat frames.
-  hitNdc.set(px / innerWidth * 2 - 1, 1 - py / innerHeight * 2);
-  hitRay.setFromCamera(hitNdc, camera);
-  const hit = hitRay.intersectObject(cat.quad, false)[0];
-  if (!hit?.uv) return false;
-  const b = cat.quad.material.map.userData.hitBounds;
-  if (!b) return hit.uv.x >= .05 && hit.uv.x <= .95 && hit.uv.y >= .05 && hit.uv.y <= .95;
-  const pad = .018;
-  return hit.uv.x >= b.left - pad && hit.uv.x <= b.right + pad &&
-    hit.uv.y >= b.bottom - pad && hit.uv.y <= b.top + pad;
+function hitZone(px, py) {
+  const uv = cat.hitUV(px, py, camera);
+  if (!uv) return null;
+  const localX = (uv.x - 0.5) * cat.quad.geometry.parameters.width;
+  const localY = (uv.y - 0.5) * cat.quad.geometry.parameters.height + cat.quad.position.y / cat.quad.scale.y;
+  if (localX > 0.26 && localY < 0.56) return 'tail';
+  if (localY >= 0.58 && localY < 0.8) return 'chin';
+  return 'head';
 }
+const catHit = (x, y) => !!hitZone(x, y);
 
 const phone = document.getElementById('pair-phone');
 const desktopPairControls = makeDesktopPairControls({ doc: document, api: window.pet, phone, onInvite: copyDesktopInvite });
@@ -267,12 +261,53 @@ function sendLocalCuddle() {
   window.pet?.sendCuddle?.();
 }
 
+const clicks = createClicks((action, tap) => {
+  if (brain.dragging || brain.y > 0 || brain.state === 'fall') return;
+  if (brain.silent || brain.state === 'sleep' || brain.state === 'nap') {
+    brain.earTime = 0.42;
+    return;
+  }
+  if (action === 'single') {
+    brain.touch(tap.zone, tap.held);
+  } else {
+    brain.strokes = brain.rapidCount = 0;
+    brain.touchGap = Infinity;
+    if (action === 'rapid') {
+      brain.setState('annoyed', 1.25);
+      return;
+    }
+    brain.cuddle();
+  }
+  if (tap.trusted) sendLocalCuddle();
+});
+
 function moveGrab(e, showPreview = true) {
-  if (!grab.moved && Math.hypot(e.clientX - grab.px, e.clientY - grab.py) < DRAG_THRESHOLD) return;
-  grab.moved = true;
+  if (!grab.moved && !grab.timer && !grab.stroked && Math.hypot(e.clientX - grab.px, e.clientY - grab.py) < DRAG_THRESHOLD) return;
+  if (!grab.moved) {
+    const action = grab.force || brain.y > 0 ? 'drag' : grab.classify(e.clientX, e.clientY, e.timeStamp);
+    if (action === 'pending' && showPreview) {
+      if (!grab.timer) grab.timer = setTimeout(() => {
+        grab.force = true;
+        moveGrab({clientX:lastPointer.x,clientY:lastPointer.y});
+      }, 220);
+      return;
+    }
+    clearTimeout(grab.timer);
+    if (action === 'stroke' || action === 'stroking') {
+      clicks.cancel();
+      if (action === 'stroke' && !grab.captureInterrupted) {
+        brain.touch(grab.zone);
+        if (!grab.stroked && e.isTrusted && !brain.silent && !['sleep','nap'].includes(brain.state)) sendLocalCuddle();
+      }
+      grab.stroked = true;
+      return;
+    }
+    clicks.cancel();
+    brain.beginDrag();
+    grab.moved = true;
+  }
   const w = screenToWorld(e.clientX, e.clientY);
-  brain.x = Math.max(-brain.bounds, Math.min(brain.bounds, w.x + grab.offsetX));
-  brain.y = Math.max(0, w.y + grab.offsetY);
+  brain.setDragTarget(w.x + grab.offsetX, w.y + grab.offsetY);
   if (showPreview) nestPreview.move(e.clientX, e.clientY, innerWidth, innerHeight, ppu, brain.bounds);
 }
 
@@ -325,7 +360,13 @@ window.addEventListener('pointerdown', (e) => {
     offsetX: cat.root.position.x - w.x,
     offsetY: cat.root.position.y - w.y,
   };
-  brain.beginDrag();
+  grab.x = e.clientX;
+  grab.y = e.clientY;
+  grab.time = e.timeStamp;
+  grab.zone = hitZone(grab.x, grab.y);
+  grab.classify = gesture(grab, scaleSetting);
+  clicks.down(grab);
+  brain.earTime = 0.42;
   setInteractive(true);
   try {
     e.target.setPointerCapture?.(e.pointerId);
@@ -337,14 +378,17 @@ function endGrab(e, cancelled = false) {
   rememberPointer(e);
   if (!cancelled) moveGrab(e, false);
   nestPreview.hide();
+  clearTimeout(grab.timer);
+  const tap = grab;
   const { moved, captureInterrupted } = grab;
   grab = null;
-  if (!cancelled && !moved && !captureInterrupted) {
-    brain.dragging = false;
-    brain.pet();
-    sendLocalCuddle();
+  if (!cancelled && !moved && !captureInterrupted && !tap.stroked) {
+    clicks.up({...tap, held:(e.timeStamp-tap.time)/1000, trusted:e.isTrusted});
   } else {
+    clicks.cancel();
     if (!cancelled && moved) {
+      brain.x = brain.dragTargetX;
+      brain.y = brain.dragTargetY;
       const box = nestAt && nestPad.getBoundingClientRect();
       const point = { x: e.clientX, y: e.clientY };
       const placement = nestDrop(point, innerWidth, innerHeight, ppu, box);
@@ -357,7 +401,7 @@ function endGrab(e, cancelled = false) {
       }
     }
     if (nestOccupied && nestAt) brain.x = nestAt.x;
-    brain.drop();
+    if (brain.dragging) brain.drop();
   }
   refreshPointerInteraction();
 }
@@ -412,9 +456,7 @@ window.addEventListener('blur', () => {
 });
 window.addEventListener('resize', () => { desktopPairControls.dismissMenu(); dismissSignalMenu(); });
 
-window.addEventListener('dblclick', (e) => {
-  if (!signalMenu.contains(e.target) && !phoneHit(e.clientX, e.clientY) && catHit(e.clientX, e.clientY)) brain.cuddle();
-});
+window.addEventListener('blur', () => clicks.cancel());
 
 // 鼠标离开窗口时兜底恢复穿透
 window.addEventListener('pointerleave', (e) => {
@@ -567,6 +609,7 @@ function tickBubbleLayout() {
   });
 }
 function handleCommand({ cmd, value } = {}) {
+  if (['sleep','pounce','feed','cuddle','remote-cuddle','pet'].includes(cmd)) clicks.cancel();
   switch (cmd) {
     case 'pounce':
       if (!brain.silent) brain.setState('pounce');
