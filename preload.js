@@ -128,6 +128,7 @@ contextBridge.exposeInMainWorld('pet', {
   setInteractive: (on) => ipcRenderer.send('interactive', !!on),
   setOpacity: (v) => ipcRenderer.send('opacity', v),
   getSettings: () => ipcRenderer.invoke('get-settings'),
+  getPetSettings: () => ipcRenderer.invoke('get-pet-settings'),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   createCuddleInvite: (url) => ipcRenderer.invoke('cuddle-create-invite', url),
   joinCuddleInvite: (invite) => ipcRenderer.invoke('cuddle-join-invite', invite),

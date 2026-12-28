@@ -395,6 +395,7 @@ function createWindow() {
   const { workArea } = screen.getPrimaryDisplay();
 
   win = new BrowserWindow({
+    icon: path.join(__dirname, 'assets', 'icon.png'),
     x: workArea.x,
     y: workArea.y,
     width: workArea.width,
@@ -468,7 +469,7 @@ function buildTray() {
   }
   const iconPath = path.join(__dirname, 'assets', 'icon.png');
   let icon = nativeImage.createFromPath(iconPath);
-  if (icon.isEmpty()) icon = nativeImage.createEmpty();
+  if (!icon.isEmpty()) icon = icon.resize({ width: 32, height: 32, quality: 'best' });
 
   tray = new Tray(icon);
   tray.setToolTip('Aria小猫咪');
@@ -559,6 +560,7 @@ function openSettings() {
   }
 
   settingsWin = new BrowserWindow({
+    icon: path.join(__dirname, 'assets', 'icon.png'),
     width: 440,
     height: 760,
     resizable: false,
@@ -600,6 +602,11 @@ ipcMain.on('interactive', (_e, on) => {
 ipcMain.on('opacity', (_e, v) => {
   if (!win || win.isDestroyed()) return;
   win.setOpacity(Math.max(0.2, Math.min(1, Number(v) || 1)));
+});
+
+ipcMain.handle('get-pet-settings', (event) => {
+  if (!win || win.isDestroyed() || event.sender !== win.webContents) throw new Error('只能从桌宠窗口读取桌宠设置');
+  return { scale: settings.scale, mute: settings.mute };
 });
 
 ipcMain.handle('get-settings', (event) => {

@@ -31,7 +31,7 @@
     "asarUnpack": ["assets/**"],
     "win": {
       "target": [{ "target": "nsis", "arch": ["x64"] }],
-      "icon": "assets/icon.png",
+      "icon": "assets/aria.ico",
       "artifactName": "Aria-DesktopCat-${version}-Setup.${ext}"
     },
     "nsis": {

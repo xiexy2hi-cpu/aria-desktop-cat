@@ -7,6 +7,7 @@ export const DEFAULT_POSE = {
   bodyPitch: 0,
   bodyRoll: 0,
   squashY: 1,
+  dragTilt: 0,
   headPitch: 0,
   headYaw: 0,
   headRoll: 0,

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { createFramesCat } from './catFrames.js';
 import { PetBrain } from './behavior.js';
+import { createClicks } from './clicks.js';
+import { gesture } from './strokes.js';
 import { Sound } from './audio.js';
 
 const canvas = document.getElementById('stage');
@@ -36,7 +38,7 @@ cat.bindBrain?.(brain);
 scene.add(brain.fx);
 
 const sound = new Sound();
-brain.onSound = (k) => sound.play(k);
+brain.onSound = (k) => { if (!brain.silent) sound.play(k); };
 
 // ---------------- 布局 ----------------
 const PPU_BASE = 66;
@@ -65,22 +67,22 @@ function layout() {
 }
 
 // ---------------- 屏幕/世界坐标 ----------------
-function worldToScreen(x, y) {
-  const v = new THREE.Vector3(x, y, 0).project(camera);
-  return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight };
-}
-
 function screenToWorld(px, py) {
   const v = new THREE.Vector3((px / window.innerWidth) * 2 - 1, -(py / window.innerHeight) * 2 + 1, 0);
   v.unproject(camera);
   return { x: v.x, y: v.y };
 }
 
-function catHit(px, py) {
-  if (!cat.root.visible) return false;
-  const s = worldToScreen(cat.root.position.x, cat.root.position.y + 0.62);
-  return Math.abs(px - s.x) < 0.60 * ppu && Math.abs(py - s.y) < 0.66 * ppu;
+function hitZone(px, py) {
+  const uv = cat.hitUV(px, py, camera);
+  if (!uv) return null;
+  const localX = (uv.x - 0.5) * cat.quad.geometry.parameters.width;
+  const localY = (uv.y - 0.5) * cat.quad.geometry.parameters.height + cat.quad.position.y / cat.quad.scale.y;
+  if (localX > 0.26 && localY < 0.56) return 'tail';
+  if (localY >= 0.58 && localY < 0.8) return 'chin';
+  return 'head';
 }
+const catHit = (x, y) => !!hitZone(x, y);
 
 function setInteractive(v) {
   if (v === interactive) return;
@@ -91,7 +93,10 @@ function setInteractive(v) {
 // ---------------- 输入 ----------------
 let dragging = false;
 let downPt = { x: 0, y: 0 };
-let grabOffset = 0;
+let grabOffset = { x: 0, y: 0 };
+let dragPointerId = null;
+let dragMoved = false;
+let classify, stroked, dragTimer;
 let lastCuddleSentAt = 0;
 
 function sendLocalCuddle() {
@@ -101,27 +106,74 @@ function sendLocalCuddle() {
   window.pet?.sendCuddle?.();
 }
 
+const clicks = createClicks((action, tap) => {
+  if (brain.dragging || brain.y > 0 || brain.state === 'fall') return;
+  if (brain.silent || brain.state === 'sleep' || brain.state === 'nap') {
+    brain.earTime = 0.42;
+    return;
+  }
+  if (action === 'single') {
+    brain.touch(tap.zone, tap.held);
+  } else {
+    brain.strokes = brain.rapidCount = 0;
+    brain.touchGap = Infinity;
+    if (action === 'rapid') {
+      brain.setState('annoyed', 1.25);
+      return;
+    }
+    brain.cuddle();
+  }
+  if (tap.trusted) sendLocalCuddle();
+});
+
+function moveDrag(x, y) {
+  if (!brain.dragging) {
+    clicks.cancel();
+    brain.beginDrag();
+  }
+  const w = screenToWorld(x, y);
+  brain.setDragTarget(w.x + grabOffset.x, w.y + grabOffset.y);
+  setInteractive(true);
+}
+
 window.addEventListener('pointermove', (e) => {
   if (dragging) {
-    const w = screenToWorld(e.clientX, e.clientY);
-    brain.x = Math.max(-brain.bounds, Math.min(brain.bounds, w.x + grabOffset));
-    brain.y = Math.max(0, w.y);
-    brain.state = 'drag';
-    setInteractive(true);
+    if (e.pointerId !== dragPointerId) return;
+    dragMoved ||= Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) >= 6;
+    if (!dragMoved) return;
+    const action = brain.dragging || brain.y > 0 ? 'drag' : classify(e.clientX, e.clientY, e.timeStamp);
+    if (action === 'pending') {
+      if (!dragTimer) dragTimer = setTimeout(() => moveDrag(lastPointer.x, lastPointer.y), 220);
+      return;
+    }
+    clearTimeout(dragTimer);
+    dragTimer = null;
+    if (action === 'drag') moveDrag(e.clientX, e.clientY);
+    if (action === 'stroke') {
+      clicks.cancel();
+      brain.touch(downPt.zone);
+      if (!stroked && e.isTrusted && !brain.silent && !['sleep', 'nap'].includes(brain.state)) sendLocalCuddle();
+      stroked = true;
+    }
     return;
   }
   setInteractive(catHit(e.clientX, e.clientY));
 });
 
 window.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
-  if (!catHit(e.clientX, e.clientY)) return;
+  if (e.button !== 0 || dragging) return;
+  const zone = hitZone(e.clientX, e.clientY);
+  if (!zone) return;
   dragging = true;
-  downPt = { x: e.clientX, y: e.clientY };
-  grabOffset = cat.root.position.x - screenToWorld(e.clientX, e.clientY).x;
-  brain.dragging = true;
-  brain.dragYaw = 0.15;
-  brain.state = 'drag';
+  dragPointerId = e.pointerId;
+  dragMoved = false;
+  downPt = { x: e.clientX, y: e.clientY, zone, time: e.timeStamp };
+  classify = gesture(downPt, scaleSetting);
+  stroked = false;
+  brain.earTime = 0.42;
+  clicks.down(downPt);
+  const w = screenToWorld(e.clientX, e.clientY);
+  grabOffset = { x: brain.x - w.x, y: brain.y - w.y };
   setInteractive(true);
   try {
     e.target.setPointerCapture?.(e.pointerId);
@@ -129,36 +181,53 @@ window.addEventListener('pointerdown', (e) => {
 });
 
 window.addEventListener('pointerup', (e) => {
-  if (!dragging) return;
+  if (!dragging || e.pointerId !== dragPointerId) return;
+  if (dragTimer) {
+    clearTimeout(dragTimer);
+    dragTimer = null;
+    moveDrag(e.clientX, e.clientY);
+  }
   dragging = false;
-  const moved = Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y);
-  if (moved < 6) {
-    brain.dragging = false;
-    brain.pet();
-    sendLocalCuddle();
+  dragPointerId = null;
+  dragMoved ||= Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) >= 6;
+  if (!dragMoved && brain.y === 0) {
+    clicks.up({ ...downPt, held: (e.timeStamp - downPt.time) / 1000, trusted: e.isTrusted });
   } else {
-    brain.drop();
+    clicks.cancel();
+    if (brain.dragging) brain.drop();
   }
   setInteractive(catHit(e.clientX, e.clientY));
 });
 
-window.addEventListener('dblclick', (e) => {
-  if (catHit(e.clientX, e.clientY)) brain.cuddle();
+function cancelDrag(e) {
+  if (!dragging || e.pointerId !== dragPointerId) return;
+  clearTimeout(dragTimer);
+  dragTimer = null;
+  clicks.cancel();
+  dragging = false;
+  dragPointerId = null;
+  if (brain.dragging) brain.drop();
+  setInteractive(false);
+}
+
+window.addEventListener('pointercancel', cancelDrag);
+window.addEventListener('lostpointercapture', cancelDrag);
+
+window.addEventListener('blur', () => {
+  clicks.cancel();
+  cancelDrag({ pointerId: dragPointerId });
 });
 
 // 鼠标离开窗口时兜底恢复穿透
 window.addEventListener('pointerleave', () => {
+  lastPointer.known = false;
   if (!dragging) setInteractive(false);
 });
-setInterval(() => {
-  if (!interactive) return;
-  if (dragging) return;
-  setInteractive(false);
-}, 4000);
 
 // ---------------- 与主进程通信 ----------------
 // 托盘/主进程下发的命令：集中在这里，便于测试时直接调用
 function handleCommand({ cmd, value } = {}) {
+  if (['sleep', 'pounce', 'feed', 'cuddle', 'remote-cuddle', 'pet'].includes(cmd)) clicks.cancel();
   switch (cmd) {
     case 'pounce':
       if (!brain.silent) brain.setState('pounce');
@@ -202,7 +271,7 @@ async function boot() {
   layout();
   window.addEventListener('resize', layout);
 
-  const settings = (await window.pet?.getSettings?.()) || {};
+  const settings = (await window.pet?.getPetSettings?.()) || {};
   if (typeof settings.scale === 'number') {
     scaleSetting = settings.scale;
     layout();
@@ -240,11 +309,15 @@ function frame() {
   }
 
   renderer.render(scene, camera);
+  if (!dragging && lastPointer.known && interactive) {
+    setInteractive(catHit(lastPointer.x, lastPointer.y));
+  }
   requestAnimationFrame(frame);
 }
 
 const lastPointer = { x: 0, y: 0 };
 window.addEventListener('pointermove', (e) => {
+  lastPointer.known = true;
   lastPointer.x = e.clientX;
   lastPointer.y = e.clientY;
 });
