@@ -338,23 +338,48 @@ async function waitPhoneCopy(c) {
   catch(error) { throw Error(error.message+' | '+JSON.stringify(await phoneProbe(c))); }
 }
 async function clickPhone(p, expectedExpanded) {
-  const {x,y}=await until(()=>p.eval(`(() => {
+  // The phone can relocate immediately after nest reset while the cat's
+  // geometry settles. Aim at the rendered, stable target, not an old frame.
+  // Never retry a click that failed to open the menu; retain the real trace.
+  await startPhoneTrace(p);
+  let point, gate;
+  const probe=()=>p.eval(`(() => {
     const el=document.getElementById('pair-phone');
     if(!el || el.hidden || el.disabled) return false;
-    const box=el.getBoundingClientRect();
-    return {x:Math.round(box.x+box.width/2),y:Math.round(box.y+box.height/2)};
-  })()`),'Desktop phone not available');
-  const check=async phase=>{
-    if(expectedExpanded===undefined) return;
-    const state=await phoneProbe(p);
-    if(state.expanded!==String(expectedExpanded) || state.menuHidden===expectedExpanded)
-      throw Error(`Phone changed before ${phase}: ${JSON.stringify(state)}`);
-  };
-  await check('moving to the phone');
-  await p.call('Input.dispatchMouseEvent',{type:'mouseMoved',x,y,buttons:0});
-  await check('pressing the phone');
-  await p.call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,buttons:1,button:'left',clickCount:1});
-  await p.call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,buttons:0,button:'left',clickCount:1});
+    const r=el.getBoundingClientRect();
+    const x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);
+    return {x,y,hit:el.contains(document.elementFromPoint(x,y)),expanded:el.getAttribute('aria-expanded')==='true'};
+  })()`);
+  const same=(a,b)=>a&&b&&a.hit&&b.hit&&a.x===b.x&&a.y===b.y&&a.expanded===b.expanded;
+  try {
+    point=await until(async()=>{
+      const a=await probe();
+      if (!a?.hit) return false;
+      await sleep(90);
+      const b=await probe();
+      return same(a,b)&&b;
+    },'Desktop phone did not settle at a hittable position',3000);
+    const {x,y}=point;
+    if(expectedExpanded!==undefined) assert.equal(point.expanded,expectedExpanded,'Unexpected pre-click phone state');
+    await p.call('Input.dispatchMouseEvent',{type:'mouseMoved',x,y,buttons:0});
+    gate=await until(async()=>{
+      const now=await probe();
+      if(!same(point,now)) throw Error('Phone moved after the pointer arrived');
+      return await p.eval(`__pet.interactive && document.elementFromPoint(${x},${y})===document.getElementById('pair-phone')`);
+    },'Actual phone hover did not become interactive',2000);
+    await sleep(70); // allow the asynchronous Electron hit gate to reach the native window
+    assert.ok(same(point,await probe()),'Phone moved before pointerdown');
+    await p.call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,buttons:1,button:'left',clickCount:1});
+    await p.call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,buttons:0,button:'left',clickCount:1});
+    await until(()=>p.eval(`(() => {
+      const phone=document.getElementById('pair-phone'),menu=document.getElementById('desktop-pair-menu');
+      const expanded=${!point.expanded};
+      return phone.getAttribute('aria-expanded')===String(expanded) && menu.hidden!==expanded &&
+        window.__phoneQa.entries.some(e=>e.type==='click'&&e.target==='pair-phone');
+    })()`),'One real phone click did not toggle both labels',2500);
+  } catch(error) {
+    throw Error(error.message+' | phone target '+JSON.stringify(point)+' | input gate '+JSON.stringify(gate)+' | '+JSON.stringify(await phoneProbe(p)));
+  }
 }
 // Cold-start phone is icon-only. The two labels only appear together after
 // a real click, with equal measured dimensions and no obstructed hit areas.
