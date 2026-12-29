@@ -212,7 +212,9 @@ async function dockLeft(pa) {
     await sendMouse('mouseMoved',points.fromX,points.fromY,false);
     await sendMouse('mousePressed',points.fromX,points.fromY,true);
     const savedBefore = (await pa.eval('window.pet.getPetSettings()')).nest;
-    await check(s=>s.drag,'Mouse-down did not lift cat');
+    // A press alone is now a candidate tap; a vertical movement explicitly lifts the cat.
+    await sendMouse('mouseMoved',points.fromX,points.fromY-18,true);
+    await check(s=>s.drag,'Held vertical movement did not lift cat');
     await sendMouse('mouseMoved',points.left,points.toY,true);
     await check(s=>s.drag && s.visible,'Dragging to edge did not show nest preview');
     assert.deepEqual((await pa.eval('window.pet.getPetSettings()')).nest,savedBefore,'Preview must not persist');
@@ -253,6 +255,7 @@ async function moveNestOccupant(p, enter) {
   await send('mousePressed',pts.from,true);
   try {
     try {
+      await send('mouseMoved',{x:pts.from.x,y:pts.from.y-18},true);
       await until(()=>p.eval('__pet.brain.dragging'),enter?'Could not lift free cat for re-entry':'Could not lift cat out of its bed',3000);
     } catch (error) {
       throw Error(error.message+' | '+JSON.stringify({pts,cat:await nestVisual(p)}));

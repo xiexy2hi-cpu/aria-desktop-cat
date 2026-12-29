@@ -11,7 +11,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 
 assert.equal(process.platform,'win32');
 assert.equal(process.env.GITHUB_ACTIONS,'true','Never run against a user PC');
-assert.equal(process.env.REF_FOR_LOOPBACK,'refs/heads/test/aria-041-polish','Wrong QA branch');
+assert.ok(new Set(['refs/heads/test/aria-041-polish','refs/heads/test/aria-gesture-1229']).has(process.env.REF_FOR_LOOPBACK),'Wrong QA branch');
 const [phase,exeArg,version,rootArg]=process.argv.slice(2);
 assert.ok(['seed','verify'].includes(phase));
 assert.ok(version && exeArg && rootArg);
