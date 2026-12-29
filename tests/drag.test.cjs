@@ -246,3 +246,29 @@ test('untrusted first or second tap cannot send and stroke then drag never sends
   fire('pointerup',60,330,1,0);
   assert.equal(counts().sent,0);
 });
+
+test('a real held stroke after transient capture loss still pets locally, never sends, and can transition to drag', async () => {
+  const {fire,brain,counts}=setup();
+  fire('pointerdown',0,365,1,1);
+  fire('lostpointercapture',12,365,1,1);
+  fire('pointermove',12,365,1,1);
+  fire('pointermove',6,365,1,1);
+  assert.deepEqual(counts(),{sent:0,pet:1});
+  fire('pointermove',55,335,1,1);
+  assert.equal(brain.state,'drag');
+  fire('pointerup',55,335,1,0);
+  await new Promise(r=>setTimeout(r,550));
+  assert.deepEqual(counts(),{sent:0,pet:1});
+});
+
+test('capture loss without a held reversal cannot turn release or cancellation into a local or remote stroke', async () => {
+  for(const kind of ['pointerup','pointercancel']){
+    const {fire,counts}=setup();
+    fire('pointerdown',0,365,1,1);
+    fire('lostpointercapture',12,365,1,1);
+    fire('pointermove',12,365,1,1);
+    fire(kind,6,365,1,0);
+    await new Promise(r=>setTimeout(r,550));
+    assert.deepEqual(counts(),{sent:0,pet:0});
+  }
+});

@@ -296,7 +296,11 @@ function moveGrab(e, showPreview = true) {
     clearTimeout(grab.timer);
     if (action === 'stroke' || action === 'stroking') {
       clicks.cancel();
-      if (action === 'stroke' && !grab.captureInterrupted) {
+      // Windows can transiently lose capture while held movements still
+      // reach the canvas. Allow that deliberate reversal as local feedback;
+      // a lost/cancelled release must not turn into a stroke or remote tap.
+      const heldAfterCaptureLoss = showPreview && !!(e.buttons & 1);
+      if (action === 'stroke' && (!grab.captureInterrupted || heldAfterCaptureLoss)) {
         brain.touch(grab.zone);
       }
       grab.stroked = true;
