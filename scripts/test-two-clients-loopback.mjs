@@ -708,11 +708,22 @@ try {
     await localStroke(pa,true);
     await sleep(1100);
     await Promise.all([usage(a,0),usage(b,0)]);
+    // Invoke the real tray menu callbacks via the isolated test-only hook.
+    // Both must render on A without any remote animation or quota changes on B.
+    for (const [action, state] of [['pet','pet'],['cuddle','cuddle']]) {
+      await catPoint(pa);
+      assert.equal(await pa.eval(`window.pet.qaLocalTrayAction(${JSON.stringify(action)})`),true);
+      await until(()=>pa.eval(`__pet.brain.state===${JSON.stringify(state)}`),'Tray local animation missing: '+action);
+      await sleep(1100);
+      await Promise.all([usage(a,0),usage(b,0)]);
+    }
+    await sleep(1100);
+    await catPoint(pa);
     const watch=await pb.eval('({frames:__gestureWatch.frames,cuddles:__gestureWatch.cuddles})');
     assert.ok(watch.frames>0,'Receiver had no rendered frames during gesture exercise');
-    assert.equal(watch.cuddles,0,'Single click, stroke, or drag triggered remote animation');
+    assert.equal(watch.cuddles,0,'Local gesture or tray demo triggered remote animation');
   } finally { await pb.eval('cancelAnimationFrame(__gestureWatch.id)').catch(()=>{}); }
-  console.log('Single click, stroke and stroke-to-drag: local only; zero remote animation/usage');
+  console.log('Single click, stroke, stroke-to-drag and both tray demos: local only; zero remote animation/usage');
 
   // Keep B's actual pointer held across A's send and the relay's reply.
   const held = await catPoint(pb);
@@ -831,7 +842,7 @@ try {
   await click(a,'redeemCode');
   await until(()=>a.eval("state.relay.unlocked===true && document.getElementById('licenseCode').value==='' && document.getElementById('publicFreeCode').hidden"),'Valid manually entered code did not unlock');
   console.log('Blank input, unpaired guard, invalid-code rejection and manual valid redemption verified');
-  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},gestureIsolation:{singleLocalOnly:true,strokeLocalOnly:true,strokeThenDragLocalOnly:true,doubleClickOneDelivery:true},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,nestRestLeaveReenter:true,offline:{used:4,feedback:'TA 的小猫不在线，这次没扣次数。'},manualCodeRedemption:true,productionChanged:false};
+  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},gestureIsolation:{singleLocalOnly:true,strokeLocalOnly:true,strokeThenDragLocalOnly:true,trayPetLocalOnly:true,trayCuddleDemoLocalOnly:true,doubleClickOneDelivery:true},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,nestRestLeaveReenter:true,offline:{used:4,feedback:'TA 的小猫不在线，这次没扣次数。'},manualCodeRedemption:true,productionChanged:false};
   writeFileSync('aria-pair-e2e-results.json',JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));
 }finally{for(const c of conns)c.close()}

@@ -620,13 +620,13 @@ function handleCommand({ cmd, value } = {}) {
     case 'sleep':
       brain.setState('sleep', 120);
       break;
+    // Tray demonstrations are local; only a double click or an explicit
+    // remote signal command may send to the paired device.
     case 'pet':
       brain.pet();
-      sendLocalCuddle();
       break;
     case 'cuddle':
       brain.cuddle();
-      sendLocalCuddle();
       break;
     case 'remote-cuddle':
       if (typeof value?.id === 'string') {
