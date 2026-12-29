@@ -140,20 +140,38 @@ async function tapCat(p, stationaryHover = false, double = true) {
 async function localStroke(p, thenDrag = false) {
   const {x,y}=await catPoint(p);
   await sleep(70);
+  await p.eval(`(() => {
+    window.__strokeQA?.controller.abort();
+    const controller=new AbortController();
+    const watch=window.__strokeQA={controller,events:[]};
+    for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture','gotpointercapture','blur']) {
+      window.addEventListener(type,e=>{
+        if(watch.events.length<60)watch.events.push({type,x:e.clientX,y:e.clientY,buttons:e.buttons,time:e.timeStamp,target:e.target?.id||e.target?.tagName,state:__pet.brain.state,dragging:__pet.brain.dragging,interactive:__pet.interactive});
+      },{signal:controller.signal});
+    }
+  })()`);
   const mouse=(type,dx,dy,held)=>p.call('Input.dispatchMouseEvent',{
     type,x:x+dx,y:y+dy,buttons:held?1:0,button:type==='mouseMoved'?'none':'left',clickCount:type==='mouseMoved'?0:1,
   });
-  await mouse('mouseMoved',0,0,false);
-  await mouse('mousePressed',0,0,true);
   try {
-    await mouse('mouseMoved',10,0,true);
-    await mouse('mouseMoved',2,0,true);
+    await mouse('mouseMoved',0,0,false);
+    await until(()=>p.eval('__pet.interactive'),'Local stroke starting point not interactive',2000);
+    await mouse('mousePressed',0,0,true);
+    // Distinguish a deliberate reversal from a CDP-coalesced tiny movement.
+    await mouse('mouseMoved',12,0,true);
+    await until(()=>p.eval(`__strokeQA.events.some(e=>e.type==='pointermove'&&e.buttons===1&&Math.abs(e.x-${x+12})<1)`),'First held stroke movement was not received',1000);
+    await mouse('mouseMoved',6,0,true);
     await until(()=>p.eval("['pet','chin','tail','belly','annoyed'].includes(__pet.brain.state)"),'Horizontal stroke did not trigger local animation',2000);
     if (thenDrag) {
       await mouse('mouseMoved',55,-30,true);
       await until(()=>p.eval('__pet.brain.dragging'),'Stroke did not transition to drag',2000);
     }
-  } finally { await mouse('mouseReleased',thenDrag?55:2,thenDrag?-30:0,false); }
+  } catch (err) {
+    throw Error(err.message+' | stroke trace '+JSON.stringify(await p.eval('({state:__pet.brain.state,x:__pet.brain.x,y:__pet.brain.y,events:__strokeQA.events})')));
+  } finally {
+    await mouse('mouseReleased',thenDrag?55:6,thenDrag?-30:0,false);
+    await p.eval('__strokeQA?.controller.abort()').catch(()=>{});
+  }
 }
 async function sendFromCatMenu(p, key) {
   const cat = await catPoint(p);
