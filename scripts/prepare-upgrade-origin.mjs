@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 
 assert.equal(process.env.GITHUB_ACTIONS,'true','Only run in isolated CI');
-assert.equal(process.env.REF_FOR_LOOPBACK,'refs/heads/test/aria-041-polish','Wrong QA branch');
+assert.ok(new Set(['refs/heads/test/aria-041-polish','refs/heads/test/aria-gesture-1229']).has(process.env.REF_FOR_LOOPBACK),'Wrong QA branch');
 assert.equal(execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
   '23c6fb6048c620a674b50bf0b346ca472cad70aa','Wrong published source revision');
 assert.equal(JSON.parse(fs.readFileSync('package.json','utf8')).version,'0.4.0');
