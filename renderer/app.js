@@ -278,7 +278,8 @@ const clicks = createClicks((action, tap) => {
     }
     brain.cuddle();
   }
-  if (tap.trusted) sendLocalCuddle();
+  // Only an intentional double click sends a remote signal. Local petting never spends quota.
+  if (action === 'double' && tap.trusted) sendLocalCuddle();
 });
 
 function moveGrab(e, showPreview = true) {
@@ -297,7 +298,6 @@ function moveGrab(e, showPreview = true) {
       clicks.cancel();
       if (action === 'stroke' && !grab.captureInterrupted) {
         brain.touch(grab.zone);
-        if (!grab.stroked && e.isTrusted && !brain.silent && !['sleep','nap'].includes(brain.state)) sendLocalCuddle();
       }
       grab.stroked = true;
       return;

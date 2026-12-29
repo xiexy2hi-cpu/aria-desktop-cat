@@ -119,10 +119,10 @@ async function catPoint(p) {
     return {x:Math.round((v.x*.5+.5)*innerWidth),y:Math.round((.5-v.y*.5)*innerHeight)};
   })()`);
 }
-async function pat(p, stationaryHover = false) {
+async function tapCat(p, stationaryHover = false, double = true) {
   const {x,y}=await catPoint(p);
   await sleep(70);
-  const mouse=(type,button,buttons)=>p.call('Input.dispatchMouseEvent',{type,button,buttons,x,y,clickCount:type==='mouseMoved'?0:1});
+  const mouse=(type,button,buttons,clickCount=1)=>p.call('Input.dispatchMouseEvent',{type,button,buttons,x,y,clickCount:type==='mouseMoved'?0:clickCount});
   await mouse('mouseMoved','none',0);
   if (stationaryHover) {
     await until(()=>p.eval('__pet.interactive'),'Paired cat did not receive hover');
@@ -131,6 +131,29 @@ async function pat(p, stationaryHover = false) {
   }
   await mouse('mousePressed','left',1);
   await mouse('mouseReleased','left',0);
+  if (double) {
+    await sleep(85);
+    await mouse('mousePressed','left',1,2);
+    await mouse('mouseReleased','left',0,2);
+  }
+}
+async function localStroke(p, thenDrag = false) {
+  const {x,y}=await catPoint(p);
+  await sleep(70);
+  const mouse=(type,dx,dy,held)=>p.call('Input.dispatchMouseEvent',{
+    type,x:x+dx,y:y+dy,buttons:held?1:0,button:type==='mouseMoved'?'none':'left',clickCount:type==='mouseMoved'?0:1,
+  });
+  await mouse('mouseMoved',0,0,false);
+  await mouse('mousePressed',0,0,true);
+  try {
+    await mouse('mouseMoved',10,0,true);
+    await mouse('mouseMoved',2,0,true);
+    await until(()=>p.eval("['pet','chin','tail','belly','annoyed'].includes(__pet.brain.state)"),'Horizontal stroke did not trigger local animation',2000);
+    if (thenDrag) {
+      await mouse('mouseMoved',55,-30,true);
+      await until(()=>p.eval('__pet.brain.dragging'),'Stroke did not transition to drag',2000);
+    }
+  } finally { await mouse('mouseReleased',thenDrag?55:2,thenDrag?-30:0,false); }
 }
 async function sendFromCatMenu(p, key) {
   const cat = await catPoint(p);
@@ -622,7 +645,7 @@ try {
   // Visibility is session-only and deliberately absent from getSettings().
   await b.eval("set('visible',false)");
   await until(async()=>await online(a)&&await online(b),'Hidden B stayed online');
-  await pat(pa,true);
+  await tapCat(pa,true);
   await waitText(pa,'touch-result','TA 的小猫不方便接信，这次没扣次数。');
   await Promise.all([usage(a,0),usage(b,0)]);
   await sleep(1100);
@@ -645,6 +668,31 @@ try {
   await a.eval("document.getElementById('moreSettings').open=true;document.getElementById('pairManagement').open=true");
   await click(a,'testCuddle');await waitText(a,'testCuddleStatus','本机已用过免费测试');
   await a.eval("document.getElementById('pairManagement').open=false;document.getElementById('moreSettings').open=false");
+  // Use real Chromium input on paired installed clients. Watch B continuously
+  // rather than sampling once, since a spurious animation could otherwise finish.
+  await catPoint(pb);
+  await pb.eval(`(() => {
+    const watch=window.__gestureWatch={frames:0,cuddles:0,id:0};
+    const frame=()=>{watch.frames++;if(__pet.brain.state==='cuddle')watch.cuddles++;watch.id=requestAnimationFrame(frame);};
+    watch.id=requestAnimationFrame(frame);
+  })()`);
+  try {
+    await tapCat(pa,false,false);
+    await until(()=>pa.eval("['pet','chin','tail','belly','annoyed'].includes(__pet.brain.state)"),'Single click did not pet locally');
+    await sleep(1100);
+    await Promise.all([usage(a,0),usage(b,0)]);
+    await localStroke(pa);
+    await sleep(1100);
+    await Promise.all([usage(a,0),usage(b,0)]);
+    await localStroke(pa,true);
+    await sleep(1100);
+    await Promise.all([usage(a,0),usage(b,0)]);
+    const watch=await pb.eval('({frames:__gestureWatch.frames,cuddles:__gestureWatch.cuddles})');
+    assert.ok(watch.frames>0,'Receiver had no rendered frames during gesture exercise');
+    assert.equal(watch.cuddles,0,'Single click, stroke, or drag triggered remote animation');
+  } finally { await pb.eval('cancelAnimationFrame(__gestureWatch.id)').catch(()=>{}); }
+  console.log('Single click, stroke and stroke-to-drag: local only; zero remote animation/usage');
+
   // Keep B's actual pointer held across A's send and the relay's reply.
   const held = await catPoint(pb);
   const moveTo = {x:held.x+24, y:held.y-15};
@@ -672,7 +720,7 @@ try {
       };
       watch.id=requestAnimationFrame(sample);
     })()`);
-    await pat(pa);
+    await tapCat(pa);
     await waitText(pa,'touch-result',rejected);
     dragFeedback=await text(pa,'touch-result');
     const before=await dragState();
@@ -698,7 +746,7 @@ try {
   await until(async()=>{const s=await dragState();return !s.dragging && s.state!=='drag';},'B should exit drag after mouse-up');
   await sleep(1300);
   await Promise.all([usage(a,0),usage(b,0)]);
-  await pat(pa);await waitText(pa,'touch-result','TA 已收到');
+  await tapCat(pa);await waitText(pa,'touch-result','TA 已收到');
   const normalFrame=await until(()=>receive(pb),'Peer rendered normal touch');
   await Promise.all([usage(a,1),usage(b,1)]);
   await sleep(900);
@@ -743,7 +791,7 @@ try {
   await pb.eval('window.pet.quit(); true').catch(()=>{});
   await until(()=>a.eval("state.relay.status==='connected' && !state.relay.peerOnline"),'A detects B closed');
   await sleep(1100);
-  await pat(pa);await waitText(pa,'touch-result','TA 的小猫不在线，这次没扣次数。');await usage(a,4);
+  await tapCat(pa);await waitText(pa,'touch-result','TA 的小猫不在线，这次没扣次数。');await usage(a,4);
   await dockLeft(pa);
   await verifyRestingInNest(pa);
   await moveNestOccupant(pa,false);
@@ -762,7 +810,7 @@ try {
   await click(a,'redeemCode');
   await until(()=>a.eval("state.relay.unlocked===true && document.getElementById('licenseCode').value==='' && document.getElementById('publicFreeCode').hidden"),'Valid manually entered code did not unlock');
   console.log('Blank input, unpaired guard, invalid-code rejection and manual valid redemption verified');
-  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,nestRestLeaveReenter:true,offline:{used:4,feedback:'TA 的小猫不在线，这次没扣次数。'},manualCodeRedemption:true,productionChanged:false};
+  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},gestureIsolation:{singleLocalOnly:true,strokeLocalOnly:true,strokeThenDragLocalOnly:true,doubleClickOneDelivery:true},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,nestRestLeaveReenter:true,offline:{used:4,feedback:'TA 的小猫不在线，这次没扣次数。'},manualCodeRedemption:true,productionChanged:false};
   writeFileSync('aria-pair-e2e-results.json',JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));
 }finally{for(const c of conns)c.close()}

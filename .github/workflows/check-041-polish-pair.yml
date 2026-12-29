@@ -1,7 +1,7 @@
 name: Aria two installed clients and isolated Worker
 on:
   push:
-    branches: [test/aria-041-polish]
+    branches: [test/aria-041-polish, test/aria-gesture-1229]
 permissions:
   contents: read
 jobs:

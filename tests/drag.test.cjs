@@ -16,7 +16,7 @@ function setup({ edgeDrop = () => null, nestPreview = { move() {}, hide() {} }, 
   const brain = Object.assign(Object.create(c.Brain.prototype), {
     dragging:false,dragAngle:0,dragAngularVelocity:0,dragStretch:0,earTime:0,tailTime:0,touchGap:Infinity,
     state:'sit',nestHomeX:null,profile:{id:'nap'},endPounce(){},hideFood(){},fxUpdate(){},
-    pose: {}, x: 0, y: 0, bounds: 8, pet: () => pet++, onSound: s => sounds.push(s),
+    pose: {}, x: 0, y: 0, bounds: 8, pet: () => pet++, spawnHearts(){}, onSound: s => sounds.push(s),
   });
   Object.assign(c, {
     opacity:1,hitZone:()=> 'head', scaleSetting:1, clearTimeout,setTimeout,details(){},
@@ -37,7 +37,7 @@ function setup({ edgeDrop = () => null, nestPreview = { move() {}, hide() {} }, 
   vm.runInContext(app.slice(app.indexOf('let grab = null;'), app.indexOf('let lastCuddleSentAt')) +
     app.slice(app.indexOf('const clicks ='), app.indexOf('// ---------------- 与主进程通信', app.indexOf('function moveGrab'))), c);
   vm.runInContext(frames.slice(frames.indexOf('  function chooseFrame'), frames.indexOf('  return {\n    root,\n    shadow')), c);
-  const fire = (kind, x, y, id = 1, buttons) => events.get(kind)({pointerId:id, timeStamp:performance.now(), isTrusted:true, button:0, buttons, clientX:x, clientY:y, target:{setPointerCapture(){}}});
+  const fire = (kind, x, y, id = 1, buttons, trusted = true) => events.get(kind)({pointerId:id, timeStamp:performance.now(), isTrusted:trusted, button:0, buttons, clientX:x, clientY:y, target:{setPointerCapture(){}}});
   return {fire, brain, c, sounds, assigned, saved, render: () => { c.applyPose(1/60, 1); return frame; }, counts: () => ({sent,pet})};
 }
 test('packaged renderer path lifts, follows both directions, and falls without rebound', () => {
@@ -68,7 +68,7 @@ test('packaged renderer path lifts, follows both directions, and falls without r
   assert.deepEqual(sounds, ['thud']);
   assert.deepEqual(counts(), {sent:0, pet:0});
 });
-test('returning to the starting point and cancellation do not send a touch; a regular click still does', async () => {
+test('returning to the starting point and cancellation do not send a touch; a single click only pets locally', async () => {
   const {fire, brain, counts} = setup();
   fire('pointerdown', 0, 365);
   fire('pointermove', 60, 365);
@@ -83,7 +83,7 @@ test('returning to the starting point and cancellation do not send a touch; a re
   fire('pointerdown', 0, 365);
   fire('pointerup', 2, 366);
   await new Promise(r=>setTimeout(r,550));
-  assert.deepEqual(counts(), {sent:1,pet:1});
+  assert.deepEqual(counts(), {sent:0,pet:1});
 });
 
 test('nest ghost follows only valid drop edges, clears when leaving or releasing, and saves only on a valid release', async () => {
@@ -208,4 +208,41 @@ test('a docked cat cannot select walking, running, or pouncing, but can after le
   brain.setNestHome(null);
   brain.setState('walk',60);
   assert.equal(brain.state,'walk');
+});
+
+test('only a trusted double click sends one remote cuddle; third tap stays local', async () => {
+  const {fire,brain,counts}=setup();
+  const tap=(trusted=true)=>{fire('pointerdown',0,365,1,1,trusted);fire('pointerup',0,365,1,0,trusted);};
+  tap(); tap();
+  assert.equal(brain.state,'cuddle');
+  assert.deepEqual(counts(),{sent:1,pet:0});
+  tap();
+  assert.equal(brain.state,'annoyed');
+  await new Promise(r=>setTimeout(r,550));
+  assert.equal(counts().sent,1);
+});
+test('untrusted first or second tap cannot send and stroke then drag never sends', () => {
+  for(const trusted of [[false,true],[true,false],[false,false]]) {
+    const {fire,counts}=setup();
+    for(const t of trusted) {
+      fire('pointerdown',0,365,1,1,t);fire('pointerup',0,365,1,0,t);
+    }
+    assert.equal(counts().sent,0);
+  }
+  const {fire,counts,brain}=setup();
+  fire('pointerdown',0,365,1,1);
+  fire('pointermove',10,365,1,1);
+  fire('pointermove',2,365,1,1);
+  assert.equal(counts().pet,1);
+  assert.equal(counts().sent,0);
+  fire('pointerup',2,365,1,0);
+  assert.equal(counts().sent,0);
+  brain.touchGap=Infinity;
+  fire('pointerdown',0,365,1,1);
+  fire('pointermove',10,365,1,1);
+  fire('pointermove',2,365,1,1);
+  fire('pointermove',60,330,1,1);
+  assert.equal(brain.state,'drag');
+  fire('pointerup',60,330,1,0);
+  assert.equal(counts().sent,0);
 });
