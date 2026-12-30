@@ -551,6 +551,20 @@ try {
   await waitPhoneCopy(pa);
   await assertPhoneAccessible(pa,false,'Invite action did not close both labels');
   const old=await until(()=>value(a,'inviteOut'),'First invitation before any nest');
+  const firstExpiry=await a.eval('state.relay.inviteExpiresAt');
+  async function assert72HourInvite() {
+    const v=await a.eval(`(() => {
+      const expiry=state.relay.inviteExpiresAt, date=new Date(expiry);
+      const now=new Date(), prefix=date.getFullYear()===now.getFullYear()?'':date.getFullYear()+'年';
+      const local=prefix+(date.getMonth()+1)+'月'+date.getDate()+'日 '+String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0');
+      return {expiry, remaining:expiry-Date.now(), local, display:document.getElementById('cuddleStatus').textContent};
+    })()`);
+    assert.ok(v.remaining<=3*24*60*60*1000 && v.remaining>3*24*60*60*1000-60_000,'Real Worker did not issue a 72-hour invitation');
+    assert.ok(v.display.includes(v.local+' 前有效'),'The installed settings UI did not display the actual expiration date and time: '+v.display);
+    return v.expiry;
+  }
+  assert.equal(await assert72HourInvite(),firstExpiry);
+
   if (isolatedWindowsClipboard() !== old) throw Error('Cold-start phone did not copy the entire invitation');
   await assertBubbleAvoidance(pa,['pair-phone-speech']);
   await captureBeforeNest(pa,'aria-phone-copy.png');
@@ -620,6 +634,7 @@ try {
   await click(a,'createInvite');
   await waitText(a,'cuddleStatus','已复制');
   assert.equal(await value(a,'inviteOut'),old,'Settings copy invalidated the existing invite');
+  assert.equal(await a.eval('state.relay.inviteExpiresAt'),firstExpiry,'Copy unexpectedly extended the existing invite');
   assert.equal(isolatedWindowsClipboard(),old);
   // A deliberate cancel in less-frequent management is the only way to
   // replace a still-valid invite; repeated copying never reissues it.
@@ -651,6 +666,7 @@ try {
   const invite=await value(a,'inviteOut');
   assert.notEqual(invite,old,'Cancel and recreate must invalidate the old invitation');
   await waitText(a,'cuddleStatus','已复制');assert.equal(isolatedWindowsClipboard(),invite);
+  assert.ok(await assert72HourInvite() > firstExpiry,'New invitation did not start a new expiry');
   await clickPhone(pb);
   await assertPhoneAccessible(pb,false,'Recipient phone labels did not expand',true);
   await clickPairControl(pb,'open');
@@ -867,7 +883,7 @@ try {
   await click(a,'redeemCode');
   await until(()=>a.eval("state.relay.unlocked===true && document.getElementById('licenseCode').value==='' && document.getElementById('publicFreeCode').hidden"),'Valid manually entered code did not unlock');
   console.log('Blank input, unpaired guard, invalid-code rejection and manual valid redemption verified');
-  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},gestureIsolation:{singleLocalOnly:true,strokeLocalOnly:true,strokeThenDragLocalOnly:true,trayPetLocalOnly:true,trayCuddleDemoLocalOnly:true,doubleClickOneDelivery:true},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,nestRestLeaveReenter:true,offline:{used:4,feedback:'TA 的小猫不在线，这次没扣次数。'},manualCodeRedemption:true,productionChanged:false};
+  const result={relay:'real Worker in local Wrangler on 127.0.0.1; two installed Windows clients',desktopPhoneFullClipboardCopy:true,repeatedTapReusedSameInvite:true,invite72HourDeadlineAndDateLabel:true,inviteReissueAndCopy:true,expiredInviteRejected:true,desktopFullInviteJoin:true,desktopTrialButtons:true,bothOnline:true,hidden:{used:0,freeTestAvailableAfterShow:true},trials,repeatedTestRejected:true,dragWhileReceiving:{feedback:dragFeedback,usedDuringDrag:0,usedAfterReleaseAndResend:1,receivedFrameAfterRelease:normalFrame},gestureIsolation:{singleLocalOnly:true,strokeLocalOnly:true,strokeThenDragLocalOnly:true,trayPetLocalOnly:true,trayCuddleDemoLocalOnly:true,doubleClickOneDelivery:true},normal:{frame:normalFrame,used:1},signals,leftNestSaved:true,nestRestLeaveReenter:true,offline:{used:4,feedback:'TA 的小猫不在线，这次没扣次数。'},manualCodeRedemption:true,productionChanged:false};
   writeFileSync('aria-pair-e2e-results.json',JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));
 }finally{for(const c of conns)c.close()}

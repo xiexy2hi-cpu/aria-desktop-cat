@@ -323,6 +323,15 @@
     paused: '请先开启贴贴。', unpaired: '请先完成配对。', busy: '正在送出上一条，稍后再试。',
     forwarded: '已寄出，TA 是否收到尚未确认。', unconfirmed: '没有收到回音，请确认双方在线并更新。',
   };
+  function formatInviteExpiry(timestamp, now = Date.now()) {
+    if (!Number.isFinite(timestamp) || timestamp <= 0) return '';
+    const expiry = new Date(timestamp);
+    if (!Number.isFinite(expiry.getTime())) return '';
+    const year = expiry.getFullYear() === new Date(now).getFullYear() ? '' : `${expiry.getFullYear()}年`;
+    const time = expiry.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return `${year}${expiry.getMonth() + 1}月${expiry.getDate()}日 ${time}`;
+  }
+
   function render() {
     document.querySelectorAll('[data-scale]').forEach((b) => {
       b.classList.toggle('on', Number(b.dataset.scale) === Number(state.scale));
@@ -393,7 +402,7 @@
     $('#inviteOut').value = inviteText;
     // Only reveal the current invitation on request or after clipboard failure.
     $('#manualInvite').hidden = !invitePending || !inviteActive || !['failed','view'].includes(inviteCopyOutcome?.status);
-    const expiryLabel = inviteExpiry > 0 ? new Date(inviteExpiry).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    const expiryLabel = formatInviteExpiry(inviteExpiry);
     $('#showInvite').textContent = $('#manualInvite').hidden ? '查看配对码' : '隐藏配对码';
     let relayMessage = '';
     if (pairingError) {

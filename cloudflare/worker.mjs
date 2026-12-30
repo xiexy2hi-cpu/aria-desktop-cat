@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 
-const INVITE_TTL_MS = 30 * 60 * 1000;
+const INVITE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 const MAX_FRAME_BYTES = 2048;
 const FREE_RELAY_LIMIT = 10;
 const DISPLAY_RECEIPT_MS = 7_500;
@@ -166,7 +166,7 @@ export class PairHub extends DurableObject {
       inviteHash = await digest(body.inviteCode.toUpperCase());
       invite = await this.ctx.storage.get(`invite:${inviteHash}`);
     }
-    if (!invite || invite.expiresAt < Date.now()) {
+    if (!invite || invite.expiresAt <= Date.now()) {
       if (invite) await this.ctx.storage.delete(`invite:${inviteHash}`);
       return json({ error: '邀请已过期或已使用，请让对方重新生成' }, 410);
     }
