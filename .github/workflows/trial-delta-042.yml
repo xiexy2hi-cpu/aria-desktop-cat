@@ -1,0 +1,72 @@
+name: Exact Aria 0.4.2 trial delta
+on:
+  push:
+    branches: [test/aria-transfer-1230]
+    paths: ['.github/workflows/trial-delta-042.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  delta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aria-drag-Windows-candidate
+          run-id: '52652839003'
+          github-token: ${{ github.token }}
+          path: original
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aria-drag-Windows-candidate
+          run-id: '52656213528'
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Reconstruct exact verified file manifests and delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '734d93b43cd05028ce3d7b48f786e6bb2c2ef97c0f751000f598d25e56b759c9  original/Aria-DesktopCat-0.4.1-Setup.exe' | sha256sum -c
+          echo '2bab1ea65936a6070f766fd48d7e3c3d6188f43438c7069d74c53004a7aa7bc0  candidate/Aria-DesktopCat-0.4.2-Setup.exe' | sha256sum -c
+          mkdir tool
+          curl -fsSL https://registry.npmjs.org/7zip-bin/-/7zip-bin-5.2.0.tgz -o tool/7z.tgz
+          tar -xzf tool/7z.tgz -C tool package/linux/x64/7za
+          chmod +x tool/package/linux/x64/7za
+          tool/package/linux/x64/7za x -y -obase original/Aria-DesktopCat-0.4.1-Setup.exe || test "$?" = 1
+          tool/package/linux/x64/7za x -y -otarget candidate/Aria-DesktopCat-0.4.2-Setup.exe || test "$?" = 1
+          echo 'f5bdc0361d4b3f51d544d0a025ced35acca34083bd2581b28bfd935f3ebd68d0  base/resources/app.asar' | sha256sum -c
+          echo '7a04fdfee4d763856960f715f6081884bf3d2cef5ed102bdca1058700e47487f  target/resources/app.asar' | sha256sum -c
+          python - <<'PY'
+          import hashlib,pathlib,json,shutil
+          def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          def manifest(p):
+            return {str(f.relative_to(p)):{'sha256':sha(f),'size':f.stat().st_size} for f in sorted(p.rglob('*')) if f.is_file()}
+          base=pathlib.Path('base'); target=pathlib.Path('target'); out=pathlib.Path('delta')
+          out.mkdir(); (out/'blocks').mkdir()
+          a=manifest(base); b=manifest(target)
+          assert a.keys()==b.keys() and len(a)==189
+          changed={f for f in b if a[f]!=b[f]}
+          assert changed=={'Aria.exe','resources/app.asar'},changed
+          assert a['Aria.exe']['size']==b['Aria.exe']['size']
+          old=(base/'Aria.exe').read_bytes(); new=(target/'Aria.exe').read_bytes()
+          blocks=[]; reconstructed=bytearray(old)
+          for offset in range(0,len(new),1048576):
+            chunk=new[offset:offset+1048576]
+            if chunk==old[offset:offset+1048576]:continue
+            name=f'blocks/{offset}.bin'
+            (out/name).write_bytes(chunk)
+            blocks.append({'offset':offset,'file':name,'size':len(chunk),'sha256':sha(out/name)})
+            reconstructed[offset:offset+len(chunk)]=chunk
+          assert len(blocks)==2 and hashlib.sha256(reconstructed).hexdigest()==b['Aria.exe']['sha256']
+          shutil.copyfile(target/'resources/app.asar',out/'app.asar')
+          report={'fromInstallerSha256':'734d93b43cd05028ce3d7b48f786e6bb2c2ef97c0f751000f598d25e56b759c9','toInstallerSha256':'2bab1ea65936a6070f766fd48d7e3c3d6188f43438c7069d74c53004a7aa7bc0','base':a,'target':b,'blocks':blocks}
+          (out/'manifest.json').write_text(json.dumps(report,separators=(',',':')))
+          print('189 files independently verified; only two executable blocks and ASAR changed')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-042-exact-trial-delta
+          path: delta/
+          if-no-files-found: error
+          retention-days: 2
