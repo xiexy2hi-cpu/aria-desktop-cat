@@ -1,0 +1,84 @@
+name: Private trial transport chunks
+on:
+  push:
+    branches: [test/aria-transfer-1230]
+    paths: ['.github/workflows/trial-transport-1230.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aria-drag-Windows-candidate
+          run-id: '52652839003'
+          github-token: ${{ github.token }}
+          path: original
+      - name: Verify and unpack exact accepted installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '734d93b43cd05028ce3d7b48f786e6bb2c2ef97c0f751000f598d25e56b759c9  original/Aria-DesktopCat-0.4.1-Setup.exe' | sha256sum -c
+          mkdir -p tool
+          curl -fsSL https://registry.npmjs.org/7zip-bin/-/7zip-bin-5.2.0.tgz -o tool/7z.tgz
+          tar -xzf tool/7z.tgz -C tool package/linux/x64/7za
+          chmod +x tool/package/linux/x64/7za
+          tool/package/linux/x64/7za x -y -oportable original/Aria-DesktopCat-0.4.1-Setup.exe || test "$?" = 1
+          echo 'f5bdc0361d4b3f51d544d0a025ced35acca34083bd2581b28bfd935f3ebd68d0  portable/resources/app.asar' | sha256sum -c
+          test "$(find portable -type f | wc -l)" -eq 189
+          zip -q -r trial.zip portable
+          unzip -t trial.zip | tail -1
+          mkdir parts
+          split -b 24M -d -a 2 trial.zip parts/trial.
+          test "$(find parts -type f | wc -l)" -eq 7
+          sha256sum trial.zip parts/trial.* > manifest.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-transport-manifest
+          path: manifest.sha256
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-transport-00
+          path: parts/trial.00
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-transport-01
+          path: parts/trial.01
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-transport-02
+          path: parts/trial.02
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-transport-03
+          path: parts/trial.03
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-transport-04
+          path: parts/trial.04
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-transport-05
+          path: parts/trial.05
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-transport-06
+          path: parts/trial.06
+          compression-level: 0
+          retention-days: 2
