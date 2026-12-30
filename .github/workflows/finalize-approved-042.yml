@@ -1,0 +1,72 @@
+name: Publish approved Aria 0.4.2
+on:
+  push:
+    branches: ['test/aria-transfer-1230']
+    paths: ['.github/workflows/finalize-approved-042.yml']
+permissions:
+  contents: write
+concurrency:
+  group: aria-approved-release-042
+  cancel-in-progress: false
+jobs:
+  publish-exact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: xiexy2hi-cpu/aria-desktop-cat
+      TARGET: e48d86670f223ea74fb04cf49dd663525cc0895a
+      RELEASE_ID: '503291257'
+    steps:
+      - name: Verify approved draft, source and live relay, then publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "$REPO"
+          gh api "repos/$REPO/git/ref/heads/main" | jq -e --arg sha "$TARGET" '.object.sha == $sha'
+          curl -fsS --max-time 25 https://aria-cuddle-relay.xiexy2hi.workers.dev/health | jq -e '.ok == true'
+          gh api "repos/$REPO/releases/$RELEASE_ID" > draft.json
+          cat > verify.jq <<'JQ'
+          .tag_name == "v0.4.2" and .target_commitish == $sha and .prerelease == false and
+          (.assets | length == 3) and
+          ([.assets[] | {id,name,size,digest}] | sort_by(.name)) ==
+          ([
+            {"id":968729144,"name":"Aria-DesktopCat-0.4.2-Setup.exe","size":126180424,"digest":"sha256:2bab1ea65936a6070f766fd48d7e3c3d6188f43438c7069d74c53004a7aa7bc0"},
+            {"id":968729150,"name":"Aria-DesktopCat-0.4.2-Setup.exe.blockmap","size":132923,"digest":"sha256:837f6f11782bce0c8d2177aab82b8a7d13f935b6a2ff9764bf830b50d33893ad"},
+            {"id":968729149,"name":"latest.yml","size":359,"digest":"sha256:bab95d69bdaf179821537a8f72045f74f3995c9fa10870f674383ef2f4975d7b"}
+          ] | sort_by(.name))
+          JQ
+          jq -e --arg sha "$TARGET" -f verify.jq draft.json
+          if jq -e '.draft == true' draft.json >/dev/null; then
+            gh api "repos/$REPO/releases/latest" | jq -e '.tag_name == "v0.4.1"'
+            if gh api "repos/$REPO/git/ref/tags/v0.4.2" > tag-before.json 2>/dev/null; then
+              jq -e --arg sha "$TARGET" '.object.type == "commit" and .object.sha == $sha' tag-before.json
+            fi
+            gh api --method PATCH "repos/$REPO/releases/$RELEASE_ID" -F draft=false -f make_latest=true > published.json
+          else
+            cp draft.json published.json
+          fi
+          jq -e --arg sha "$TARGET" -f verify.jq published.json
+          jq -e '.draft == false' published.json
+          gh api "repos/$REPO/git/ref/tags/v0.4.2" > tag.json
+          jq -e --arg sha "$TARGET" '.object.type == "commit" and .object.sha == $sha' tag.json
+          gh api "repos/$REPO/releases/latest" > latest.json
+          jq -e --arg sha "$TARGET" -f verify.jq latest.json
+          jq -e '.draft == false and .id == 503291257' latest.json
+          # HEAD only: verify the publicly available exact installer without adding download count.
+          curl -fsSLI --retry 3 --retry-delay 2 --max-time 45 "https://github.com/$REPO/releases/download/v0.4.2/Aria-DesktopCat-0.4.2-Setup.exe" > installer-head.txt
+          grep -qi '^content-length: 126180424' installer-head.txt
+          curl -fsSLI --retry 3 --retry-delay 2 --max-time 45 "https://github.com/$REPO/releases/download/v0.4.2/latest.yml" > updater-head.txt
+          grep -qi '^content-length: 359' updater-head.txt
+          jq '{id, tag_name, draft, target_commitish, published_at, html_url, assets: [.assets[] | {id,name,size,digest,browser_download_url}]}' latest.json > release-proof.json
+          cat release-proof.json
+      - name: Preserve publication proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: aria-042-published-proof
+          path: |
+            release-proof.json
+            tag.json
+            installer-head.txt
+            updater-head.txt
+          retention-days: 7
