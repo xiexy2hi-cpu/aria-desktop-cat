@@ -198,7 +198,7 @@ async function runPair(c,action){
 
 try{
   if(phase==='seed'){
-    assert.equal(version,'0.4.0');
+    assert.ok(['0.4.0','0.4.1'].includes(version),'Unexpected upgrade baseline');
     assert.ok(!existsSync(fixture),'Old-build fixtures already exist');
     for(const profile of [...defaults,...cases.flatMap(c=>c.profiles.filter(Boolean))]){
       assert.ok(!names.some(n=>existsSync(join(profile,n))),'Refusing a previously paired profile');
@@ -214,14 +214,14 @@ try{
       const actual=c.profiles.map(p=>p||defaultProfile());
       saved.push({name:c.name,fromVersion:version,used:1,unlocked:c.unlock,
         profiles:actual.map(p=>({path:p,hashes:snapshotFiles(p)})),rendered:frame});
-      console.log('Seeded genuine 0.4.0 pair:',c.name);
+      console.log('Seeded genuine '+version+' pair:',c.name);
     }
     const identities=saved.flatMap(c=>c.profiles.map(p=>p.hashes['installation-id']));
     assert.equal(new Set(identities).size,4,'The four synthetic devices must be independent');
     writeFileSync(fixture,JSON.stringify(saved));
   }else{
-    assert.notEqual(version,'0.4.0','Must test a different installed version');
     const saved=JSON.parse(readFileSync(fixture,'utf8'));
+    assert.ok(saved.every(c=>c.fromVersion!==version),'Must test a different installed version');
     assert.equal(saved.length,cases.length);
     // Test the effect of the installer before starting the new application.
     for(const c of saved)for(const p of c.profiles)
@@ -250,7 +250,7 @@ try{
     }
     // Only anonymous assertions, never IDs, tokens, encrypted files or hashes.
     writeFileSync('aria-upgrade-e2e-results.json',JSON.stringify({
-      fromSource:'v0.4.0 at 23c6fb6048c620a674b50bf0b346ca472cad70aa',
+      fromSource:'v'+saved[0].fromVersion+' at '+({'0.4.0':'23c6fb6048c620a674b50bf0b346ca472cad70aa','0.4.1':'224c7ac498639a603ef7ce51552a32041f04fe81'}[saved[0].fromVersion]),
       actualWindowsNsisInPlaceUpgrade:true,isolatedLoopbackWorker:true,checks
     },null,2));
   }

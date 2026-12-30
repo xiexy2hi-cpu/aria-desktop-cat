@@ -1,6 +1,7 @@
 // 图片帧播放器：用 assets/ 里的美术素材驱动桌宠外观
 // 素材规格：1024x1024 透明 PNG，脚底基准线在 92%（y=940），朝左
 import * as THREE from 'three';
+import { frameDrawRect } from './frame-calibration.mjs';
 
 const DIR = '../assets/';
 const WORLD = 1.62;              // 整张图映射的世界尺寸
@@ -130,7 +131,7 @@ export function createFramesCat() {
           const cx = cv.getContext('2d');
           cx.imageSmoothingEnabled = true;
           cx.imageSmoothingQuality = 'high';
-          cx.drawImage(img, 0, 0, TEX_SIZE, TEX_SIZE);
+          cx.drawImage(img, ...frameDrawRect(name, TEX_SIZE));
           // Cache one bit per pixel so pointer motion never reads back the canvas.
           const rgba = cx.getImageData(0, 0, TEX_SIZE, TEX_SIZE).data;
           const mask = new Uint8Array(TEX_SIZE * TEX_SIZE / 8);

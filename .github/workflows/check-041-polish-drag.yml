@@ -52,7 +52,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Aria-drag-Windows-screenshots
-          path: drag-shots/*.png
+          path: |
+            drag-shots/*.png
+            drag-shots/aria-eating-calibration.json
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4

@@ -90,6 +90,47 @@ function save(name, state) {
 
 try {
   await until(() => evaluate('window.__pet?.cat.ready && Boolean(window.__pet?.cat.debug.tex.hang)'), 'Drag sprite did not load');
+  // Exercise the actual feed command and observe each frame naturally in
+  // the installed renderer. Capture from the same WebGL tick as the frame
+  // identity and hit bounds, rather than judging a static source image.
+  await evaluate(`(() => {
+    const {brain,cmd}=__pet;
+    brain.tonightAwake=true; brain.silent=false; brain.x=0; brain.y=0;
+    cmd({cmd:'feed'}); return brain.state;
+  })()`);
+  const eating = {};
+  for (const name of ['eat_1','eat_2','eat_3']) {
+    const s=await until(()=>evaluate(`(() => {
+      const {brain,cat,renderer,scene,camera}=__pet;
+      const name=Object.entries(cat.debug.tex).find(([,t])=>t===cat.quad.material.map)?.[0];
+      if (brain.state!=='eat'||name!==${JSON.stringify(name)}) return false;
+      const uv=cat.quad.material.map.userData.hitBounds;
+      if (!uv) return false;
+      renderer.render(scene,camera);
+      const stage=renderer.domElement;
+      const center=cat.root.position.clone(); center.y+=.65; center.project(camera);
+      const w=Math.min(460,stage.width), h=Math.min(340,stage.height);
+      const x=Math.round(Math.max(0,Math.min(stage.width-w,(center.x*.5+.5)*stage.width-w/2)));
+      const y=Math.round(Math.max(0,Math.min(stage.height-h,(.5-center.y*.5)*stage.height-h/2)));
+      const shot=document.createElement('canvas'); shot.width=w;shot.height=h;
+      const ctx=shot.getContext('2d');
+      ctx.fillStyle='#fffaf4';ctx.fillRect(0,0,w,h);ctx.drawImage(stage,x,y,w,h,0,0,w,h);
+      return {sprite:name,left:uv.left,right:uv.right,bottom:uv.bottom,top:uv.top,
+        scale:cat.quad.scale.y,png:shot.toDataURL('image/png').split(',')[1]};
+    })()`),'Eating frame did not play naturally: '+name,4500);
+    save('Aria-eating-'+name+'.png',s);eating[name]=s;
+  }
+  const [e1,e2,e3]=['eat_1','eat_2','eat_3'].map(n=>eating[n]);
+  assert.ok(Math.max(e1.bottom,e2.bottom,e3.bottom)-Math.min(e1.bottom,e2.bottom,e3.bottom)<=3/512,
+    'Eating frames do not share a foot baseline: '+JSON.stringify(eating));
+  assert.ok(Math.abs((e3.top-e3.bottom)-(e1.top-e1.bottom))<.025,
+    'The lowered third pose still appears larger than the first: '+JSON.stringify(eating));
+  assert.ok(e2.top>e1.top+.05,'Natural head lift was lost');
+  assert.ok((e3.right-e3.left)/(e1.right-e1.left)>.89 && (e3.right-e3.left)/(e1.right-e1.left)<.95,
+    'The larger third artwork was not proportionally corrected');
+  assert.ok(Object.values(eating).every(v=>Math.abs(v.scale-1)<.02),'Frame correction distorted world scale');
+  if(out)writeFileSync(join(out,'aria-eating-calibration.json'),JSON.stringify({eating,footAligned:true,naturalHeadLift:true},null,2));
+  console.log('Actual installed eating frame calibration: '+JSON.stringify(eating));
   const {x,y} = await evaluate(`(() => {
     const {brain,cat,camera} = __pet;
     brain.tonightAwake=true; brain.x=0; brain.y=0; brain.setState('sit', 120);

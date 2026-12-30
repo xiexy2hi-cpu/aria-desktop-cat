@@ -8,6 +8,14 @@ jobs:
   windows-upgrade:
     runs-on: windows-2022
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - old_version: '0.4.0'
+            old_sha: '23c6fb6048c620a674b50bf0b346ca472cad70aa'
+          - old_version: '0.4.1'
+            old_sha: '224c7ac498639a603ef7ce51552a32041f04fe81'
     env:
       REF_FOR_LOOPBACK: ${{ github.ref }}
       ARIA_QA_TRIAL_CODE: 'qaupgradefixture'
@@ -18,8 +26,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          # Exact published v0.4.0 source, not a moving branch.
-          ref: 23c6fb6048c620a674b50bf0b346ca472cad70aa
+          # Exact published source, not a moving branch.
+          ref: ${{ matrix.old_sha }}
           path: upgrade-origin
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -61,7 +69,7 @@ jobs:
           $tool = Join-Path $env:RUNNER_TEMP 'AriaUpgradeWrangler'
           npm install --prefix $tool --registry https://registry.npmjs.org wrangler@4.173.1
           if ($LASTEXITCODE -ne 0) { throw 'Local Wrangler setup failed' }
-      - name: Pair in installed 0.4.0, perform actual NSIS upgrade, verify both old pairs
+      - name: Pair in installed previous version, upgrade, verify both old pairs
         shell: pwsh
         run: |
           $install = Join-Path $env:RUNNER_TEMP 'AriaUpgradeInstall'
@@ -85,7 +93,7 @@ jobs:
             }
             if (!$ready) { throw 'Isolated Worker did not become healthy' }
             $exe = Join-Path $install 'Aria.exe'
-            node scripts/test-packaged-upgrade.mjs seed $exe '0.4.0' $fixtureDir
+            node scripts/test-packaged-upgrade.mjs seed $exe '${{ matrix.old_version }}' $fixtureDir
             if ($LASTEXITCODE -ne 0) { throw 'Could not establish real paired baselines in old app' }
             # No uninstall/profile cleanup; only run the new NSIS installer over old.
             $setup = Start-Process -FilePath $new.FullName -ArgumentList '/S', "/D=$install" -Wait -PassThru
@@ -99,7 +107,7 @@ jobs:
       - name: Save anonymous upgrade proof, never installers or profile data
         uses: actions/upload-artifact@v4
         with:
-          name: Aria-Windows-upgrade-evidence
+          name: Aria-Windows-upgrade-evidence-${{ matrix.old_version }}
           path: aria-upgrade-e2e-results.json
           if-no-files-found: error
           retention-days: 7
