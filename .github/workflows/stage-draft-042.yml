@@ -1,0 +1,58 @@
+name: Stage tested Aria 0.4.2 draft
+on:
+  push:
+    branches: [test/aria-transfer-1230]
+    paths: ['.github/workflows/stage-draft-042.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: xiexy2hi-cpu/aria-desktop-cat
+      TARGET: e48d86670f223ea74fb04cf49dd663525cc0895a
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aria-drag-Windows-candidate
+          run-id: '52656213528'
+          github-token: ${{ github.token }}
+          path: checked
+      - name: Validate candidate bytes and create unpublished draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo '2bab1ea65936a6070f766fd48d7e3c3d6188f43438c7069d74c53004a7aa7bc0  checked/Aria-DesktopCat-0.4.2-Setup.exe' | sha256sum -c
+          test -s checked/Aria-DesktopCat-0.4.2-Setup.exe.blockmap
+          python - <<'PY'
+          import pathlib,hashlib,base64
+          p=pathlib.Path('checked/Aria-DesktopCat-0.4.2-Setup.exe')
+          y=pathlib.Path('checked/latest.yml').read_text()
+          assert 'version: 0.4.2' in y and p.name in y
+          assert base64.b64encode(hashlib.sha512(p.read_bytes()).digest()).decode() in y
+          PY
+          gh api "repos/$REPO/releases" --paginate > releases.json
+          jq -e -s 'add | all(.tag_name!="v0.4.2")' releases.json
+          gh api "repos/$REPO/releases/latest" | jq -e '.tag_name=="v0.4.1" and .draft==false'
+          cat > notes.md <<'NOTES'
+          ### Aria 0.4.2
+
+          - 邀请码有效期延长至72小时，设置显示完整截止日期和时间。仍为一次性邀请码，重复复制不会重置有效期。
+          - 优化吃饭动画第三帧的体型比例，脚底与其余帧对齐、抬头动作自然。
+          - 单击、摸猫、拖拽和托盘本地演示不会误发远端贴贴；双击只发送一次，三个暗号入口保持。
+          - 升级保留已有配对和解锁权益，无需重新配对。
+
+          Windows 用户下载 Assets 中的安装包。已有配对记录请勿删除。
+          NOTES
+          gh release create v0.4.2 --repo "$REPO" --target "$TARGET" --draft --latest=false --title 'Aria 0.4.2' --notes-file notes.md checked/Aria-DesktopCat-0.4.2-Setup.exe checked/Aria-DesktopCat-0.4.2-Setup.exe.blockmap checked/latest.yml
+          gh api "repos/$REPO/releases" --paginate | jq -e -s --arg target "$TARGET" 'add | map(select(.tag_name=="v0.4.2")) | length==1 and (.[0].draft==true and .[0].target_commitish==$target and (.[0].assets|length)==3)'
+          gh api "repos/$REPO/releases/latest" | jq -e '.tag_name=="v0.4.1"'
+          gh api "repos/$REPO/releases" --paginate | jq -s 'add | map(select(.tag_name=="v0.4.2")) | .[0] | {id,tag_name,target_commitish,draft,assets:[.assets[]|{id,name,size,digest}]}' > draft-proof.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aria-042-draft-proof
+          path: draft-proof.json
+          retention-days: 7
